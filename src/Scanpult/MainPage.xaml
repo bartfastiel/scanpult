@@ -181,7 +181,9 @@
                                             <Button Grid.Column="1" AutomationProperties.AutomationId="ChangeFolder" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" Click="PickFolder_Click" Content="Ändern …" />
                                         </Grid>
                                     </Grid>
-                                    <TextBlock Foreground="{ThemeResource TextFillColorTertiaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind local:MainPage.Version(), Mode=OneTime}" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorTertiaryBrush}" Style="{StaticResource CaptionTextBlockStyle}">
+                                        <Run Text="{x:Bind local:MainPage.Version(), Mode=OneTime}" /><Run Text=" · " /><Hyperlink AutomationProperties.AutomationId="Licenses" Click="Licenses_Click" UnderlineStyle="None">Lizenzen</Hyperlink>
+                                    </TextBlock>
                                 </StackPanel>
                             </Flyout>
                         </Button.Flyout>

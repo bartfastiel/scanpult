@@ -17,7 +17,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Scanpult</AssemblyName>
     <SatelliteResourceLanguages>de;en</SatelliteResourceLanguages>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <!-- Release builds carry no local paths (user name, folders): no PDB reference, neutral source paths. -->
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildProjectDirectory)=/src/Scanpult</PathMap>
@@ -38,6 +38,9 @@
   <ItemGroup>
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- own license, overview (opened from the settings) and all third-party license texts (tools\collect-licenses.ps1) -->
+    <Content Include="..\..\LICENSE;..\..\THIRD-PARTY-NOTICES.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\licenses\**\*" LinkBase="licenses" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
 

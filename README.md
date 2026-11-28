@@ -61,4 +61,7 @@ Texterkennung messen: Testseiten drucken (`.\tools\print-testpages.ps1`), scanne
 
 ## Lizenz
 
-MIT, siehe `LICENSE`. Mitgelieferte Komponenten und ihre Lizenzen: `THIRD-PARTY-NOTICES.md`.
+MIT, siehe `LICENSE`. Scanpult baut auf vielen Open-Source-Projekten auf. Die Übersicht steht in
+`THIRD-PARTY-NOTICES.md`, die vollständigen Lizenztexte liegen in `licenses/`; in der App unter Zahnrad > Lizenzen.
+Nach einer Änderung der Abhängigkeiten `.\tools\collect-licenses.ps1` ausführen. `publish.ps1` bricht ab, wenn ein
+Lizenztext fehlt.

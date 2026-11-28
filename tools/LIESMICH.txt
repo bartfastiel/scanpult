@@ -11,5 +11,8 @@ Einrichten (Windows 11, x64):
 Alles Nötige ist dabei (Texterkennung Tesseract, Sprachmodelle Deutsch/Englisch) – es muss nichts
 installiert werden. Scanpult sendet keine Daten ins Internet; es spricht nur mit dem Gerät im Heimnetz.
 
+Lizenzen: LICENSE (Scanpult, MIT), THIRD-PARTY-NOTICES.txt (verwendete Open-Source-Komponenten) und der Ordner
+licenses (vollständige Lizenztexte). In der App: Zahnrad > Lizenzen.
+
 Einstellungen und Protokoll liegen in %LOCALAPPDATA%\Scanpult (settings.json, events.jsonl).
 Wer den PC neu aufsetzt und die Einstellungen behalten will, sichert settings.json.

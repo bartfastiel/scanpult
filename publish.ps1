@@ -26,8 +26,9 @@ $runtime = Join-Path $PSScriptRoot 'dist\runtime'
 if (Test-Path (Join-Path $runtime 'tesseract\tesseract.exe')) {
     Copy-Item $runtime (Join-Path $output 'runtime') -Recurse
     Copy-Item (Join-Path $PSScriptRoot 'tools\Einrichten.ps1'), (Join-Path $PSScriptRoot 'tools\LIESMICH.txt') $output
-    Copy-Item (Join-Path $PSScriptRoot 'LICENSE'), (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.md') $output
 }
+# Licenses (LICENSE, THIRD-PARTY-NOTICES.txt, licenses\) ship as project content; fail if a full text is missing.
+& (Join-Path $PSScriptRoot 'tools\collect-licenses.ps1') -Check
 $files = Get-ChildItem $output -Recurse -File
 '{0} files, {1:N1} MB -> {2}' -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB), (Join-Path $output $exeName)
 

@@ -789,6 +789,15 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static string Version() => MainWindow.AppTitle;
 
+    /// <summary>Opens the shipped overview of third-party components and licenses (local file, default text editor).</summary>
+    private void Licenses_Click(Microsoft.UI.Xaml.Documents.Hyperlink sender, Microsoft.UI.Xaml.Documents.HyperlinkClickEventArgs args)
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.txt");
+        if (!File.Exists(file)) return;
+        Core.EventLog.Write("ui.licenses", new { });
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true });
+    }
+
     public static string DiscardQuestion(int pages) => pages == 1 ? "1 Seite verwerfen?" : $"{pages} Seiten verwerfen?";
 
     public static Brush StatusBrush(bool problem) => problem ? Res("ProblemBrush") : Res("TextFillColorSecondaryBrush");
