@@ -27,23 +27,33 @@ public sealed class ScanService : IDisposable
     {
         if (_device is not null) return _device;
         var controller = new ScanController(_context);
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(15));
-        await foreach (var d in controller.GetDevices(Driver.Escl, cts.Token))
+        for (var attempt = 1; attempt <= 3; attempt++)
         {
-            EventLog.Write("scan.device", new { d.Name, d.ID });
-            if (d.Name.Contains(host, StringComparison.OrdinalIgnoreCase) || d.ID.Contains(host, StringComparison.OrdinalIgnoreCase)
-                || d.Name.Contains("MFC-J5730DW", StringComparison.OrdinalIgnoreCase))
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(8));
+            try
             {
-                _device = d;
-                return d;
+                await foreach (var d in controller.GetDevices(Driver.Escl, cts.Token))
+                {
+                    EventLog.Write("scan.device", new { d.Name, d.ID });
+                    if (d.Name.Contains(host, StringComparison.OrdinalIgnoreCase) || d.Name.Contains("MFC-J5730DW", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _device = d;
+                        return d;
+                    }
+                }
             }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // discovery window over, try again
+            }
+            EventLog.Write("scan.discovery-retry", new { attempt });
         }
-        throw new InvalidOperationException($"Scanner {host} wurde im Netz nicht gefunden (eSCL).");
+        throw new InvalidOperationException("Der Drucker antwortet im Netz nicht.");
     }
 
-    /// <summary>Scans and writes one JPEG per page into <paramref name="dir"/>. Returns the file paths.</summary>
-    public async Task<List<string>> ScanAsync(ScanMode mode, Settings settings, string dir, Action<int> pageDone, CancellationToken ct)
+    /// <summary>Scans and writes one JPEG per page into <paramref name="dir"/>; <paramref name="pageDone"/> gets each page as it arrives.</summary>
+    public async Task<List<string>> ScanAsync(ScanMode mode, Settings settings, string dir, int firstNumber, Action<int, string> pageDone, CancellationToken ct)
     {
         Directory.CreateDirectory(dir);
         var device = await FindDeviceAsync(settings.PrinterHost, ct);
@@ -62,9 +72,10 @@ public sealed class ScanService : IDisposable
             Dpi = settings.Dpi,
             BitDepth = settings.Color ? BitDepth.Color : BitDepth.Grayscale,
             Quality = 90,
+            // The MFC-J5730DW delivers feeder pages (front and back) upside down over eSCL (seen 28.11.2026).
+            RotateDegrees = mode == ScanMode.Platen ? 0 : 180,
         };
 
-        // Watchdog: cancel when no page arrives for PageTimeout.
         using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
         watchdog.CancelAfter(PageTimeout);
         var files = new List<string>();
@@ -72,19 +83,20 @@ public sealed class ScanService : IDisposable
         {
             await foreach (var image in controller.Scan(options, watchdog.Token))
             {
+                var number = firstNumber + files.Count;
+                var path = Path.Combine(dir, $"page_{number:000}.jpg");
                 using (image)
                 {
-                    var path = Path.Combine(dir, $"page_{files.Count + 1:000}.jpg");
                     image.Save(path, ImageFileFormat.Jpeg, new ImageSaveOptions { Quality = 90 });
-                    files.Add(path);
                 }
-                pageDone(files.Count);
+                files.Add(path);
+                pageDone(number, path);
                 watchdog.CancelAfter(PageTimeout);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"Das Gerät hat {PageTimeout.TotalSeconds:0} s lang keine Seite geliefert.");
+            throw new TimeoutException("Der Drucker liefert keine Seite mehr.");
         }
         return files;
     }

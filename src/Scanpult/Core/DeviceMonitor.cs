@@ -15,42 +15,43 @@ public sealed record DeviceState
     /// <summary>eSCL AdfState, e.g. ScannerAdfLoaded, ScannerAdfEmpty, ScannerAdfJam, ScannerAdfHatchOpen.</summary>
     public string? AdfState { get; init; }
     public IReadOnlyList<InkLevel> Ink { get; init; } = [];
+    /// <summary>Text on the printer's display as shown on its web page, e.g. "Bereit", "Papierstau".</summary>
+    public string? DisplayMessage { get; init; }
+    /// <summary>Ok, Warning or Error (from the web page's css class).</summary>
+    public string? DisplaySeverity { get; init; }
     public DateTimeOffset Checked { get; init; } = DateTimeOffset.Now;
 
     public bool PaperInFeeder => AdfState == "ScannerAdfLoaded";
 
-    /// <summary>Short German summary of the scanner side for the status line.</summary>
+    /// <summary>Short German status: only what matters to the user.</summary>
     public string Summary
     {
         get
         {
-            if (!NetworkReachable) return UsbPresent ? "Nur per USB erreichbar, Netz fehlt" : "Gerät nicht erreichbar";
+            if (!NetworkReachable) return UsbPresent ? "Nur über USB verbunden" : "Drucker nicht erreichbar";
+            var adfProblem = AdfState is "ScannerAdfJam" or "ScannerAdfHatchOpen" or "ScannerAdfMispick" or "ScannerAdfMultipickDetected";
+            if (!adfProblem && DisplaySeverity is "Error" or "Warning" && !string.IsNullOrWhiteSpace(DisplayMessage)) return DisplayMessage!;
             var adf = AdfState switch
             {
                 "ScannerAdfLoaded" => "Papier im Einzug",
                 "ScannerAdfEmpty" => "Einzug leer",
                 "ScannerAdfJam" => "Papierstau im Einzug",
                 "ScannerAdfHatchOpen" => "Einzugsdeckel offen",
-                "ScannerAdfMispick" => "Einzug hat Blatt nicht gegriffen",
-                "ScannerAdfDuplexPageTooShort" or "ScannerAdfDuplexPageTooLong" => "Blattlänge für Duplex ungeeignet",
-                "ScannerAdfMultipickDetected" => "Mehrere Blätter gleichzeitig eingezogen",
-                null => "Einzug unbekannt",
-                _ => AdfState,
+                "ScannerAdfMispick" => "Blatt nicht eingezogen",
+                "ScannerAdfDuplexPageTooShort" or "ScannerAdfDuplexPageTooLong" => "Blattlänge passt nicht für beidseitig",
+                "ScannerAdfMultipickDetected" => "Mehrere Blätter auf einmal eingezogen",
+                _ => AdfState ?? "",
             };
-            var state = ScannerState switch
+            return ScannerState switch
             {
-                "Idle" => "bereit",
-                "Processing" => "arbeitet",
-                "Testing" => "testet",
-                "Stopped" => "gestoppt",
-                "Down" => "gestört",
-                _ => ScannerState ?? "?",
+                "Processing" => "Scanner arbeitet",
+                "Stopped" or "Down" => "Scanner gestört",
+                _ => adf,
             };
-            return $"Scanner {state} · {adf}";
         }
     }
 
-    public bool IsProblem => AdfState is "ScannerAdfJam" or "ScannerAdfHatchOpen" or "ScannerAdfMispick" or "ScannerAdfMultipickDetected"
+    public bool IsProblem => DisplaySeverity == "Error" || AdfState is "ScannerAdfJam" or "ScannerAdfHatchOpen" or "ScannerAdfMispick" or "ScannerAdfMultipickDetected"
         || ScannerState is "Stopped" or "Down";
 }
 
@@ -67,7 +68,6 @@ public sealed class DeviceMonitor : IDisposable
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly CancellationTokenSource _cts = new();
     private DeviceState? _last;
-    private int _inkCounter;
     private IReadOnlyList<InkLevel> _ink = [];
 
     public event Action<DeviceState>? Changed;
@@ -100,7 +100,8 @@ public sealed class DeviceMonitor : IDisposable
     {
         var usb = Task.Run(UsbPresent, ct);
         var escl = EsclStatusAsync(ct);
-        if (_ink.Count == 0 || _inkCounter++ % 20 == 0) _ink = await InkAsync(ct) ?? _ink; // until known, then every ~60 s
+        var web = await WebStatusAsync(ct);
+        if (web.ink is { Count: > 0 }) _ink = web.ink;
         var (reachable, state, adf) = await escl;
         var s = new DeviceState
         {
@@ -109,14 +110,17 @@ public sealed class DeviceMonitor : IDisposable
             ScannerState = state,
             AdfState = adf,
             Ink = _ink,
+            DisplayMessage = web.message,
+            DisplaySeverity = web.severity,
         };
         var changed = _last is null || _last.UsbPresent != s.UsbPresent || _last.NetworkReachable != s.NetworkReachable
             || _last.ScannerState != s.ScannerState || _last.AdfState != s.AdfState
+            || _last.DisplayMessage != s.DisplayMessage || _last.DisplaySeverity != s.DisplaySeverity
             || !_last.Ink.SequenceEqual(s.Ink);
         _last = s;
         if (changed)
         {
-            EventLog.Write("device", new { usb = s.UsbPresent, net = s.NetworkReachable, s.ScannerState, s.AdfState, ink = s.Ink.Select(i => $"{i.Color}={i.Percent}%") });
+            EventLog.Write("device", new { usb = s.UsbPresent, net = s.NetworkReachable, s.ScannerState, s.AdfState, display = s.DisplayMessage, s.DisplaySeverity, ink = s.Ink.Select(i => $"{i.Color}={i.Percent}%") });
             Changed?.Invoke(s);
         }
         return s;
@@ -151,12 +155,15 @@ public sealed class DeviceMonitor : IDisposable
         }
     }
 
-    /// <summary>Ink levels from the unauthenticated status page (bar heights, full bar is about 25 px).</summary>
-    private async Task<IReadOnlyList<InkLevel>?> InkAsync(CancellationToken ct)
+    /// <summary>Display message and ink levels from the unauthenticated status page (full ink bar is about 25 px).</summary>
+    private async Task<(string? message, string? severity, IReadOnlyList<InkLevel>? ink)> WebStatusAsync(CancellationToken ct)
     {
         try
         {
             var html = await _http.GetStringAsync($"http://{_host()}/general/status.html", ct);
+            var moni = Regex.Match(html, "class=\"moni moni(\\w+)\">([^<]*)<");
+            string? message = moni.Success ? System.Net.WebUtility.HtmlDecode(moni.Groups[2].Value).Trim() : null;
+            string? severity = moni.Success ? moni.Groups[1].Value : null;
             var list = new List<InkLevel>();
             foreach (Match m in Regex.Matches(html, "alt=\"(\\w+)\" class=\"tonerremain\" height=\"(\\d+)\""))
             {
@@ -172,11 +179,11 @@ public sealed class DeviceMonitor : IDisposable
                 list.Add(new InkLevel(name, pct));
             }
             var order = new[] { "BK", "C", "M", "Y" };
-            return list.OrderBy(i => Array.IndexOf(order, i.Color)).ToList();
+            return (message, severity, list.OrderBy(i => Array.IndexOf(order, i.Color)).ToList());
         }
         catch
         {
-            return null;
+            return (null, null, null);
         }
     }
 

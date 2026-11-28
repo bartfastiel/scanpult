@@ -20,6 +20,9 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
 
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
+        var title = $"Scanpult {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        Title = title;
+        AppTitleBar.Title = title;
 
         // Navigate the root frame to the main page on startup.
         RootFrame.Navigate(typeof(MainPage));

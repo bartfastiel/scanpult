@@ -7,7 +7,7 @@ public static class DocumentNaming
     /// <summary>Generic name: 2026-11-28_0081.</summary>
     public static string Generic(DateTime date, int number) => $"{date:yyyy-MM-dd}_{number:0000}";
 
-    /// <summary>User name -> safe file name with date prefix: "2026-11-28 Rechnung Stadtwerke".</summary>
+    /// <summary>User name -> safe file name, exactly as typed (no date added).</summary>
     public static string FromUserName(DateTime date, string name)
     {
         var sb = new StringBuilder();
@@ -16,7 +16,7 @@ public static class DocumentNaming
         var clean = sb.ToString().Trim().TrimEnd('.');
         if (clean.Length > 120) clean = clean[..120].Trim();
         if (clean.Length == 0) return Generic(date, 0);
-        return clean.StartsWith(date.ToString("yyyy-MM-dd"), StringComparison.Ordinal) ? clean : $"{date:yyyy-MM-dd} {clean}";
+        return clean;
     }
 
     /// <summary>Returns a path in <paramref name="folder"/> that does not exist yet.</summary>

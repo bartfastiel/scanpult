@@ -1,16 +1,45 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8" ?>
 <Application
     x:Class="Scanpult.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:Scanpult">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-                <!-- Other merged dictionaries here -->
             </ResourceDictionary.MergedDictionaries>
-            <!-- Other app resources here -->
+
+            <!--  Fresh leaf green as accent (buttons, toggles, selection), independent of the Windows accent.  -->
+            <Color x:Key="SystemAccentColor">#FF3FA35B</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF5CB874</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF7FCB92</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFA7DDB4</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF2F8A49</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF237139</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF18582A</Color>
+
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="OkBrush" Color="#FF3FA35B" />
+                    <SolidColorBrush x:Key="ProblemBrush" Color="#FFC4402F" />
+                    <SolidColorBrush x:Key="DeviceBodyBrush" Color="#FFE7EEE9" />
+                    <SolidColorBrush x:Key="DeviceLineBrush" Color="#FF8FA399" />
+                    <SolidColorBrush x:Key="PaperBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="OverlayTextBrush" Color="#FF0B5A8C" />
+                    <SolidColorBrush x:Key="OverlayPageBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="InkTrackBrush" Color="#FFE9EEEA" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="OkBrush" Color="#FF6CCB86" />
+                    <SolidColorBrush x:Key="ProblemBrush" Color="#FFFF7A66" />
+                    <SolidColorBrush x:Key="DeviceBodyBrush" Color="#FF3A4540" />
+                    <SolidColorBrush x:Key="DeviceLineBrush" Color="#FF8FA399" />
+                    <SolidColorBrush x:Key="PaperBrush" Color="#FFF4F7F5" />
+                    <SolidColorBrush x:Key="OverlayTextBrush" Color="#FF0B5A8C" />
+                    <SolidColorBrush x:Key="OverlayPageBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="InkTrackBrush" Color="#FFB9C2BC" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

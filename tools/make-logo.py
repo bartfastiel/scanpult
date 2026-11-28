@@ -19,10 +19,10 @@ def master(size=S, background=True):
     u = size / 1024
 
     if background:
-        # rounded square with diagonal gradient: teal -> indigo
+        # rounded square with diagonal gradient: leaf green -> teal
         grad = Image.new("RGBA", (size, size))
         gp = grad.load()
-        c1, c2 = (0, 150, 160, 255), (60, 52, 160, 255)
+        c1, c2 = (76, 175, 80, 255), (0, 128, 128, 255)  # leaf green -> teal
         for y in range(size):
             for x in range(size):
                 gp[x, y] = lerp(c1, c2, (x + y) / (2 * size))

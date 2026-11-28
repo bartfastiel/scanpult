@@ -28,6 +28,9 @@ public sealed class Settings
     public string Language { get; set; } = "auto";
 
     public bool Color { get; set; } = true;
+    public bool Duplex { get; set; } = true;
+    public bool RemoveBlankPages { get; set; } = true;
+    public bool Enhance { get; set; } = true;
     public int Dpi { get; set; } = 300;
     public string PrinterHost { get; set; } = "192.168.1.23";
     public string Python { get; set; } = "python";
