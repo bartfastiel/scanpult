@@ -57,6 +57,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     {
         ViewModel = new MainPageViewModel(a => DispatcherQueue.TryEnqueue(() => a()));
         InitializeComponent();
+        AppTitleBar.Title = MainWindow.AppTitle;
         ViewModel.PropertyChanged += OnViewModelChanged;
         ViewModel.ShowRequested += App.BringToFront;
         ViewModel.QuitRequested += App.Quit;
@@ -521,6 +522,8 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static double ZeroIf(bool v) => v ? 0 : 1;
 
+    public static double OneOrZero(bool v) => v ? 1 : 0;
+
     public static Visibility ShowBook(bool bookActive, bool blankPrompt) => bookActive && !blankPrompt ? Visibility.Visible : Visibility.Collapsed;
 
     public static bool Is(int value, int expected) => value == expected;
@@ -535,7 +538,9 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static Visibility ShowIfNotNull(object? o) => o is null ? Visibility.Collapsed : Visibility.Visible;
 
-    public static string ScanLabel(bool bookActive) => bookActive ? "Weiterscannen" : "Scannen";
+    public static string ScanLabel(bool bookActive, bool blankPrompt) => blankPrompt ? "Nochmal scannen" : bookActive ? "Weiterscannen" : "Scannen";
+
+    public static string SavesIn(string folder) => $"Speichert in {folder}";
 
     public static string Version() => MainWindow.AppTitle;
 

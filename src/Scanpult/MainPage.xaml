@@ -91,7 +91,7 @@
                     <Grid Grid.Column="2" VerticalAlignment="Center">
                         <Button Height="34" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Scan" Command="{x:Bind ViewModel.ScanCommand}"
                             Style="{StaticResource AccentButtonStyle}" Visibility="{x:Bind ViewModel.ShowScanButton, Mode=OneWay}">
-                            <TextBlock Text="{x:Bind local:MainPage.ScanLabel(ViewModel.BookActive), Mode=OneWay}" />
+                            <TextBlock Text="{x:Bind local:MainPage.ScanLabel(ViewModel.BookActive, ViewModel.BlankPrompt), Mode=OneWay}" />
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="S" Modifiers="Control" />
                             </Button.KeyboardAccelerators>
@@ -127,7 +127,6 @@
                             </Button>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="6" Visibility="{x:Bind ViewModel.BlankPrompt, Mode=OneWay}">
-                            <Button Height="34" AutomationProperties.AutomationId="BlankRescan" Command="{x:Bind ViewModel.RescanBlankCommand}" Content="Nochmal scannen" />
                             <Button Height="34" AutomationProperties.AutomationId="BlankKeep" Command="{x:Bind ViewModel.KeepBlankCommand}" Content="Behalten" />
                         </StackPanel>
                     </Grid>
@@ -143,10 +142,9 @@
             </TitleBar.Content>
             <TitleBar.RightHeader>
                 <StackPanel Margin="0,0,6,0" Orientation="Horizontal" Spacing="10">
-                    <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind local:MainPage.Version(), Mode=OneTime}" />
                     <!--  only when a cartridge is nearly empty  -->
-                    <FontIcon VerticalAlignment="Center" FontSize="15" Glyph="&#xEB42;" Foreground="{x:Bind local:MainPage.InkBrush(ViewModel.InkLowColor), Mode=OneWay}"
-                        ToolTipService.ToolTip="{x:Bind ViewModel.InkLowText, Mode=OneWay}" Visibility="{x:Bind ViewModel.InkLow, Mode=OneWay}" />
+                    <FontIcon Width="18" VerticalAlignment="Center" FontSize="15" Glyph="&#xEB42;" Foreground="{x:Bind local:MainPage.InkBrush(ViewModel.InkLowColor), Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.InkLowText, Mode=OneWay}" Opacity="{x:Bind local:MainPage.OneOrZero(ViewModel.InkLow), Mode=OneWay}" />
                     <Button Width="34" Height="34" Padding="0" AutomationProperties.AutomationId="Settings" AutomationProperties.Name="Einstellungen"
                         Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Einstellungen">
                         <FontIcon FontSize="16" Glyph="&#xE713;" />
@@ -181,7 +179,7 @@
                                             <RowDefinition Height="40" />
                                             <RowDefinition Height="40" />
                                         </Grid.RowDefinitions>
-                                        <TextBlock VerticalAlignment="Center" Text="Sprache" />
+                                        <TextBlock VerticalAlignment="Center" Text="Textsprache" />
                                         <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Language" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" AutomationProperties.Name="Sprache der Texterkennung"
                                             SelectedIndex="{x:Bind ViewModel.LanguageIndex, Mode=TwoWay}">
                                             <x:String>Deutsch und Englisch</x:String>
@@ -198,13 +196,12 @@
                                         <ToggleSwitch Grid.Row="2" Grid.ColumnSpan="2" AutomationProperties.AutomationId="Color" AutomationProperties.Name="Farbe" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" IsOn="{x:Bind ViewModel.Color, Mode=TwoWay}" OffContent="Scannt grau" OnContent="Scannt farbig" />
                                         <ToggleSwitch Grid.Row="3" Grid.ColumnSpan="2" AutomationProperties.AutomationId="RemoveBlank" AutomationProperties.Name="Leere Seiten entfernen" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" IsOn="{x:Bind ViewModel.RemoveBlankPages, Mode=TwoWay}" OffContent="Behält leere Seiten" OnContent="Entfernt leere Seiten" />
                                         <ToggleSwitch Grid.Row="4" Grid.ColumnSpan="2" AutomationProperties.AutomationId="Enhance" AutomationProperties.Name="Bild verbessern" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" IsOn="{x:Bind ViewModel.Enhance, Mode=TwoWay}" OffContent="Lässt das Bild unverändert" OnContent="Verbessert das Bild" />
-                                        <TextBlock Grid.Row="5" VerticalAlignment="Center" Text="Ablage" />
-                                        <Grid Grid.Row="5" Grid.Column="1" ColumnSpacing="6">
+                                        <Grid Grid.Row="5" Grid.ColumnSpan="2" ColumnSpacing="6">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock VerticalAlignment="Center" Text="{x:Bind ViewModel.OutputFolderName, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.OutputFolder, Mode=OneWay}" />
+                                            <TextBlock VerticalAlignment="Center" Text="{x:Bind local:MainPage.SavesIn(ViewModel.OutputFolderName), Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.OutputFolder, Mode=OneWay}" />
                                             <Button Grid.Column="1" AutomationProperties.AutomationId="ChangeFolder" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" Click="PickFolder_Click" Content="Ändern …" />
                                         </Grid>
                                     </Grid>

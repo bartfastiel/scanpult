@@ -309,6 +309,17 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     /// <summary>Close was requested while work was pending: finish it, then quit.</summary>
     public bool CloseWhenIdle { get; private set; }
 
+    /// <summary>The window is shown again (second start): closing is called off.</summary>
+    public void CancelDeferredClose()
+    {
+        if (!CloseWhenIdle) return;
+        CloseWhenIdle = false;
+        EventLog.Write("app.close-cancelled");
+        ScanCommand.NotifyCanExecuteChanged();
+        ScanPlatenCommand.NotifyCanExecuteChanged();
+        UpdateActivity();
+    }
+
     public bool HasPendingWork => IsScanning || BookActive || Documents.Any(d => d.Status == DocStatus.Ocr);
 
     public MainPageViewModel(Action<Action> ui)
@@ -406,7 +417,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     /// <summary>Scan with the selected source; on the glass every press adds one page to the open document.</summary>
     [RelayCommand(CanExecute = nameof(CanScanSelected))]
-    private Task Scan() => _glass ? StartScanAsync(ScanMode.Platen) : StartScanAsync(Duplex ? ScanMode.Duplex : ScanMode.Simplex);
+    private Task Scan() => BlankPrompt ? RescanBlank() : _glass ? StartScanAsync(ScanMode.Platen) : StartScanAsync(Duplex ? ScanMode.Duplex : ScanMode.Simplex);
 
     [RelayCommand(CanExecute = nameof(CanScanFeeder))]
     private Task ScanDuplex() => StartScanAsync(ScanMode.Duplex);
@@ -910,7 +921,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                         doc.NameDraft = name;
                         ApplyName(doc);
                         break;
-                    case "show": ShowRequested?.Invoke(); break;
+                    case "show": CancelDeferredClose(); ShowRequested?.Invoke(); break;
                     case "quit":
                         _ = Task.Delay(400).ContinueWith(_ => _ui(() => QuitRequested?.Invoke()));
                         break;

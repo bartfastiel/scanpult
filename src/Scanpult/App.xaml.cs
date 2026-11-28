@@ -44,6 +44,11 @@ public partial class App : Application
         Window = new MainWindow();
         Window.Closed += (_, _) => Shutdown();
         Window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 880));
+        if (Window.AppWindow.Presenter is OverlappedPresenter op)
+        {
+            op.PreferredMinimumWidth = 1000; // the toolbar needs this much
+            op.PreferredMinimumHeight = 560;
+        }
         Window.Activate();
     }
 
