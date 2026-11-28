@@ -126,6 +126,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     private void OnDocChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(DocumentItem.Dates) or nameof(DocumentItem.ChosenDate)) { LayoutDates(); return; }
         // after OCR the page images are swapped for the PDF pages; the current page stays
         if (e.PropertyName is nameof(DocumentItem.FilePath) || (e.PropertyName is nameof(DocumentItem.Status) && _doc?.Status == DocStatus.Done))
             Reload(keepPage: true);
@@ -281,6 +282,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
             PageImage.Source = src;
             FitPage();
             LayoutOverlay();
+            LayoutDates();
         }
         catch (Exception ex)
         {
@@ -295,7 +297,64 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         if (PageImage.Source is BitmapImage b && b.PixelWidth > 0) PageHost.Height = w * b.PixelHeight / b.PixelWidth;
     }
 
-    private void PageHost_SizeChanged(object sender, SizeChangedEventArgs e) => LayoutOverlay();
+    private void PageHost_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        LayoutOverlay();
+        LayoutDates();
+    }
+
+    /// <summary>Blue frames on found dates: the chosen one bold with ✕, the others thin and clickable.</summary>
+    private void LayoutDates()
+    {
+        DateCanvas.Children.Clear();
+        var doc = _doc;
+        if (doc?.Dates is not { Count: > 0 } dates || doc.Status != DocStatus.Done || _current < 0) return;
+        double w = PageHost.ActualWidth, h = PageHost.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        var blue = new SolidColorBrush(ColorHelper.FromArgb(255, 30, 120, 220));
+        foreach (var d in dates.Where(d => d.Page == _current))
+        {
+            var chosen = doc.ChosenDate is { } c && c.Page == d.Page && Math.Abs(c.X - d.X) < 1e-6 && Math.Abs(c.Y - d.Y) < 1e-6;
+            const double pad = 4;
+            var frame = new Border
+            {
+                Width = d.W * w + 2 * pad,
+                Height = d.H * h + 2 * pad,
+                BorderBrush = blue,
+                BorderThickness = new Thickness(chosen ? 2.5 : 1),
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(ColorHelper.FromArgb(chosen ? (byte)28 : (byte)10, 30, 120, 220)),
+                Opacity = chosen ? 1 : 0.75,
+            };
+            ToolTipService.SetToolTip(frame, chosen ? $"Datum im Dateinamen: {d.Date:dd.MM.yyyy}" : $"Als Datum übernehmen: {d.Date:dd.MM.yyyy}");
+            frame.PointerPressed += (_, e) => e.Handled = true; // no panning on a frame
+            if (!chosen)
+            {
+                frame.Tapped += (_, e) => { e.Handled = true; ViewModel.ChooseDate(doc, d); };
+                frame.PointerEntered += (_, _) => { frame.Opacity = 1; ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand); };
+                frame.PointerExited += (_, _) => { frame.Opacity = 0.75; ProtectedCursor = null; };
+            }
+            Canvas.SetLeft(frame, d.X * w - pad);
+            Canvas.SetTop(frame, d.Y * h - pad);
+            DateCanvas.Children.Add(frame);
+            if (chosen)
+            {
+                var x = new Button
+                {
+                    Width = 20, Height = 20, Padding = new Thickness(0), CornerRadius = new CornerRadius(10),
+                    Background = blue, Foreground = new SolidColorBrush(Colors.White), BorderThickness = new Thickness(0),
+                    Content = new FontIcon { Glyph = "\uE711", FontSize = 9 },
+                };
+                ToolTipService.SetToolTip(x, "Nicht dieses Datum (Scandatum verwenden)");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(x, "Datum verwerfen");
+                x.PointerPressed += (_, e) => e.Handled = true;
+                x.Click += (_, _) => ViewModel.ChooseDate(doc, null);
+                Canvas.SetLeft(x, d.X * w + d.W * w + pad - 10);
+                Canvas.SetTop(x, d.Y * h - pad - 10);
+                DateCanvas.Children.Add(x);
+            }
+        }
+    }
 
     /// <summary>Recognized words on top of the scan: one font size per line, each word stretched to its width.</summary>
     private void LayoutOverlay()

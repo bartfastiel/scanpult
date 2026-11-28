@@ -37,6 +37,14 @@ public partial class DocumentItem : ObservableObject
 
     public bool IsBusy => Status is DocStatus.Scanning or DocStatus.Ocr;
 
+    /// <summary>Dates found in the text, best first (null = not analysed yet).</summary>
+    [ObservableProperty] public partial IReadOnlyList<DateCandidate>? Dates { get; set; }
+
+    /// <summary>The date used at the start of the file name (null = scan date).</summary>
+    [ObservableProperty] public partial DateCandidate? ChosenDate { get; set; }
+
+    internal List<List<OcrWord>>? Words { get; set; }
+
     internal OcrSession? Ocr { get; set; }
 
     public int Scanned => Pages.Count;
@@ -64,13 +72,18 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     private int _nextId = 1;
     private DocumentItem? _book;
     private int _autoGeneration;
-    private bool _autoPending;
     private bool _glass;
     private int _errorGeneration;
 
     public ObservableCollection<DocumentItem> Documents { get; } = [];
 
     [ObservableProperty] public partial DocumentItem? Selected { get; set; }
+
+    partial void OnSelectedChanged(DocumentItem? value)
+    {
+        // older documents: show date frames (no automatic rename)
+        if (value is { Status: DocStatus.Done, Dates: null }) _ = AnalyzeAsync(value, applyBest: false);
+    }
 
     // ---- device ----
     [ObservableProperty] public partial string DeviceSummary { get; set; } = "";
@@ -157,7 +170,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     {
         EventLog.Write("ui", new { setting = "autoScan", value });
         _monitor.FastPoll = value;
-        if (!value) { _autoGeneration++; _autoPending = false; }
+        if (!value) _autoGeneration++;
         UpdateActivity();
         if (value && PaperInFeeder && !IsScanning) ScheduleAutoScan();
     }
@@ -362,16 +375,12 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     private void ScheduleAutoScan()
     {
         var generation = ++_autoGeneration;
-        _autoPending = true;
-        OnPropertyChanged(nameof(ShowScanButton));
         ActivityBusy = true;
         ActivityText = "Scannt gleich …";
         // a short moment for the feeder to settle
         _ = Task.Delay(TimeSpan.FromSeconds(0.5)).ContinueWith(_ => _ui(() =>
         {
             if (generation != _autoGeneration) return;
-            _autoPending = false;
-            OnPropertyChanged(nameof(ShowScanButton));
             if (!AutoActive || IsScanning || !PaperInFeeder || BookActive || DeviceProblem || CloseWhenIdle)
             {
                 UpdateActivity();
@@ -570,7 +579,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             }
             WireOcr(doc);
             Documents.Insert(0, doc);
-            Selected = doc;
             if (mode == ScanMode.Platen)
             {
                 _book = doc;
@@ -595,6 +603,8 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                     _ui(() =>
                     {
                         doc.Pages.Add(new PageItem { Number = n, ImagePath = path, State = blank ? PageState.Blank : PageState.Scanned });
+                        // switch the preview with the first page, unless a name is being typed for the shown document
+                        if (doc.Pages.Count == 1 && Selected != doc && (Selected is null || Selected.NameDraft == Selected.DisplayName)) Selected = doc;
                         if (blank) BlankPrompt = true;
                         else doc.Ocr?.AddPage(n, path, force: mode == ScanMode.Platen);
                         UpdateActivity();
@@ -720,7 +730,46 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             EventLog.Write("doc.ready", doc.ToJson());
             UpdateActivity();
             CheckCloseWhenIdle();
+            _ = AnalyzeAsync(doc, applyBest: true);
         });
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex LeadingDate = new(@"^\d{4}-\d{2}-\d{2}");
+    private static readonly System.Text.RegularExpressions.Regex GenericName = new(@"^\d{4}-\d{2}-\d{2}_\d{4}( \(\d+\))?$");
+
+    /// <summary>Reads the recognized words, finds dates; for new documents the best date goes into the file name.</summary>
+    public async Task AnalyzeAsync(DocumentItem doc, bool applyBest)
+    {
+        if (doc.FilePath is not { } pdf || doc.Dates is not null) return;
+        try
+        {
+            var words = await Task.Run(() => OcrSession.ReadWordsAsync(_settings, pdf, CancellationToken.None));
+            var dates = DateFinder.Find(words, doc.Created);
+            _ui(() =>
+            {
+                doc.Words = words;
+                doc.Dates = dates;
+                EventLog.Write("doc.dates", new { doc.Id, found = dates.Take(5).Select(d => new { date = d.Date.ToString("yyyy-MM-dd"), d.Text, score = Math.Round(d.Score, 1) }) });
+                // only for a fresh document whose name nobody has touched yet
+                if (applyBest && dates.Count > 0 && dates[0].Score >= 2 && GenericName.IsMatch(doc.DisplayName) && doc.NameDraft == doc.DisplayName)
+                    ChooseDate(doc, dates[0]);
+            });
+        }
+        catch (Exception ex)
+        {
+            EventLog.Write("error", new { where = "dates", ex.Message });
+        }
+    }
+
+    /// <summary>Use this date at the start of the file name; null = back to the scan date.</summary>
+    public void ChooseDate(DocumentItem doc, DateCandidate? date)
+    {
+        var d = (date?.Date ?? doc.Created).ToString("yyyy-MM-dd");
+        doc.ChosenDate = date;
+        var name = LeadingDate.IsMatch(doc.NameDraft) ? LeadingDate.Replace(doc.NameDraft, d, 1) : $"{d} {doc.NameDraft}";
+        EventLog.Write("ui", new { action = date is null ? "date-dismissed" : "date-chosen", doc.Id, date = d });
+        doc.NameDraft = name;
+        if (doc.Status == DocStatus.Done) RenameFile(doc);
     }
 
     /// <summary>The status line: only while something happens (or for a short error).</summary>
