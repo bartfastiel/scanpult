@@ -95,7 +95,9 @@ def ocr_page(image, tmp, index, lang, force=False):
            "--rotate-pages-threshold", "2", "--deskew", "--optimize", "1", "--jobs", "1", str(raw), str(out)]
     res = subprocess.run(cmd, env=ocr_env(), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
-        raise RuntimeError(f"Seite {index}: " + res.stderr.strip()[-400:])
+        # keep the page anyway (image only), the app says "ohne Texterkennung"
+        emit(event="ocr_failed", index=index, detail=res.stderr.strip()[-400:])
+        return raw
     emit(event="ocr", index=index, seconds=round(time.monotonic() - t, 1))
     return out
 
@@ -135,7 +137,8 @@ def serve(lang):
                     emit(event="error", message="Alle Seiten sind leer.")
                     return 3
                 merge(pdfs, msg["out"])
-                emit(event="done", path=msg["out"], pages=len(pdfs), total=len(results),
+                without = sum(1 for _, p in results if p is not None and p.name.startswith("raw_"))
+                emit(event="done", path=msg["out"], pages=len(pdfs), total=len(results), without_text=without,
                      seconds=round(time.monotonic() - t0, 1))
                 return 0
             elif msg["cmd"] == "drop":

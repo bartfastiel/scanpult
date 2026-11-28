@@ -23,35 +23,32 @@ public sealed record DeviceState
 
     public bool PaperInFeeder => AdfState == "ScannerAdfLoaded";
 
-    /// <summary>Short German status: only what matters to the user.</summary>
+    /// <summary>Short German status, only for problems (an empty string means: all fine).</summary>
     public string Summary
     {
         get
         {
-            if (!NetworkReachable) return UsbPresent ? "Nur über USB verbunden" : "Drucker nicht erreichbar";
-            var adfProblem = AdfState is "ScannerAdfJam" or "ScannerAdfHatchOpen" or "ScannerAdfMispick" or "ScannerAdfMultipickDetected";
-            if (!adfProblem && DisplaySeverity is "Error" or "Warning" && !string.IsNullOrWhiteSpace(DisplayMessage)) return DisplayMessage!;
+            if (!NetworkReachable) return "Drucker nicht erreichbar";
             var adf = AdfState switch
             {
-                "ScannerAdfLoaded" => "Papier im Einzug",
-                "ScannerAdfEmpty" => "Einzug leer",
                 "ScannerAdfJam" => "Papierstau im Einzug",
                 "ScannerAdfHatchOpen" => "Einzugsdeckel offen",
                 "ScannerAdfMispick" => "Blatt nicht eingezogen",
-                "ScannerAdfDuplexPageTooShort" or "ScannerAdfDuplexPageTooLong" => "Blattlänge passt nicht für beidseitig",
-                "ScannerAdfMultipickDetected" => "Mehrere Blätter auf einmal eingezogen",
-                _ => AdfState ?? "",
+                "ScannerAdfDuplexPageTooShort" or "ScannerAdfDuplexPageTooLong" => "Blattlänge passt nicht",
+                "ScannerAdfMultipickDetected" => "Mehrere Blätter eingezogen",
+                _ => "",
             };
-            return ScannerState switch
-            {
-                "Processing" => "Scanner arbeitet",
-                "Stopped" or "Down" => "Scanner gestört",
-                _ => adf,
-            };
+            if (adf.Length > 0) return adf;
+            if (ScanRelevantDisplay) return DisplayMessage!;
+            return ScannerState is "Stopped" or "Down" ? "Scanner gestört" : "";
         }
     }
 
-    public bool IsProblem => DisplaySeverity == "Error" || AdfState is "ScannerAdfJam" or "ScannerAdfHatchOpen" or "ScannerAdfMispick" or "ScannerAdfMultipickDetected"
+    /// <summary>Display messages that affect scanning (printing-only ones like paper tray or ink are ignored here).</summary>
+    public bool ScanRelevantDisplay => DisplaySeverity is "Error" or "Warning" && !string.IsNullOrWhiteSpace(DisplayMessage)
+        && System.Text.RegularExpressions.Regex.IsMatch(DisplayMessage!, "(?i)stau|abdeckung|deckel|scan|vorlage|störung|fehler|jam|cover");
+
+    public bool IsProblem => ScanRelevantDisplay || AdfState is "ScannerAdfJam" or "ScannerAdfHatchOpen" or "ScannerAdfMispick" or "ScannerAdfMultipickDetected"
         || ScannerState is "Stopped" or "Down";
 }
 

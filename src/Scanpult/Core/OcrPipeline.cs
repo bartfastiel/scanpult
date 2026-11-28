@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Scanpult.Core;
 
-public sealed record PipelineResult(bool Ok, string? Message, int Pages, int Total, IReadOnlyList<int> BlankPages);
+public sealed record PipelineResult(bool Ok, string? Message, int Pages, int Total, IReadOnlyList<int> BlankPages, int WithoutText = 0);
 
 public sealed record OcrWord(string Text, double X, double Y, double W, double H);
 
@@ -108,8 +108,13 @@ public sealed class OcrSession : IDisposable
                     case "ocr":
                         PageRecognized?.Invoke(r.GetProperty("index").GetInt32());
                         break;
+                    case "ocr_failed":
+                        EventLog.Write("ocr.page-failed", new { index = r.GetProperty("index").GetInt32(), detail = r.GetProperty("detail").GetString() });
+                        PageRecognized?.Invoke(r.GetProperty("index").GetInt32());
+                        break;
                     case "done":
-                        _done.TrySetResult(new PipelineResult(true, null, r.GetProperty("pages").GetInt32(), r.GetProperty("total").GetInt32(), Blanks()));
+                        _done.TrySetResult(new PipelineResult(true, null, r.GetProperty("pages").GetInt32(), r.GetProperty("total").GetInt32(), Blanks(),
+                            r.TryGetProperty("without_text", out var wt) ? wt.GetInt32() : 0));
                         break;
                     case "error":
                         _done.TrySetResult(new PipelineResult(false, r.GetProperty("message").GetString(), 0, 0, Blanks()));

@@ -57,17 +57,24 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     {
         ViewModel = new MainPageViewModel(a => DispatcherQueue.TryEnqueue(() => a()));
         InitializeComponent();
+        AppTitleBar.Title = MainWindow.AppTitle;
         ViewModel.PropertyChanged += OnViewModelChanged;
         ViewModel.ShowRequested += App.BringToFront;
         ViewModel.QuitRequested += App.Quit;
-        ViewModel.AskBlankGlassPage = AskBlankGlassPageAsync;
         PageViews.CollectionChanged += (_, _) => { Raise(nameof(PageCount)); Raise(nameof(PageLabel)); };
         PageScroller.SizeChanged += (_, _) => FitPage();
+        ApplyListWidth(ViewModel.ListWidth);
         Loaded += OnLoaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        App.Window.SetTitleBar(AppTitleBar);
+        App.Window.AppWindow.Closing += (_, args) =>
+        {
+            // pending work (scan, open glass document, OCR) is finished first, then the app closes by itself
+            if (ViewModel.DeferClose()) args.Cancel = true;
+        };
         _control = new ControlServer(ViewModel.ControlPort, ViewModel);
         if (!_control.TryStart() && ControlServer.TryShowExisting(ViewModel.ControlPort))
         {
@@ -78,6 +85,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         App.Disposables.Add(_control);
         App.Disposables.Add(ViewModel);
         ShowDocument(ViewModel.Selected);
+        UpdateFaderLinks();
     }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -95,28 +103,40 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
             _doc.Pages.CollectionChanged -= OnDocPagesChanged;
             foreach (var p in _doc.Pages) p.PropertyChanged -= OnPageItemChanged;
         }
+        var sameDoc = ReferenceEquals(_doc, doc);
         _doc = doc;
+        if (!sameDoc) FadeSlider.Value = 0; // a new document always starts on the scan
         if (_doc is not null)
         {
             _doc.PropertyChanged += OnDocChanged;
             _doc.Pages.CollectionChanged += OnDocPagesChanged;
             foreach (var p in _doc.Pages) p.PropertyChanged += OnPageItemChanged;
         }
-        Reload();
+        Reload(keepPage: false);
     }
 
     private void OnDocChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(DocumentItem.Status) or nameof(DocumentItem.FilePath)) Reload();
+        // after OCR the page images are swapped for the PDF pages; the current page stays
+        if (e.PropertyName is nameof(DocumentItem.FilePath) || (e.PropertyName is nameof(DocumentItem.Status) && _doc?.Status == DocStatus.Done))
+            Reload(keepPage: true);
     }
 
     private void OnDocPagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.NewItems is null || _doc is null || _doc.Status == DocStatus.Done) return;
+        if (_doc is null || _doc.Status == DocStatus.Done) return;
+        if (e.Action == NotifyCollectionChangedAction.Remove && e.OldItems is not null)
+        {
+            foreach (PageItem p in e.OldItems)
+                if (PageViews.FirstOrDefault(v => v.ImagePath == p.ImagePath) is { } v) PageViews.Remove(v);
+            ShowPage(Math.Min(_current, PageViews.Count - 1));
+            return;
+        }
+        if (e.NewItems is null) return;
         foreach (PageItem p in e.NewItems)
         {
             p.PropertyChanged += OnPageItemChanged;
-            var view = new PageView { Index = PageViews.Count, ImagePath = p.ImagePath, Label = PageText(p) };
+            var view = new PageView { Index = PageViews.Count, ImagePath = p.ImagePath, Label = $"{p.Number}", Dim = p.State == PageState.Blank ? 0.35 : 1 };
             PageViews.Add(view);
             _ = LoadThumbFromFileAsync(view, _generation);
             ShowPage(PageViews.Count - 1); // follow the scan
@@ -126,33 +146,17 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     private void OnPageItemChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not PageItem p || _doc?.Status == DocStatus.Done) return;
-        var view = PageViews.FirstOrDefault(v => v.ImagePath == p.ImagePath);
-        if (view is null) return;
-        view.Label = PageText(p);
-        view.Dim = p.State == PageState.Blank ? 0.35 : 1;
+        if (PageViews.FirstOrDefault(v => v.ImagePath == p.ImagePath) is { } view) view.Dim = p.State == PageState.Blank ? 0.35 : 1;
     }
 
-    private static string PageText(PageItem p) => p.State switch
+    private async void Reload(bool keepPage)
     {
-        PageState.Blank => $"{p.Number} · leer",
-        PageState.Recognized => $"{p.Number} · Text ✓",
-        _ => $"{p.Number}",
-    };
-
-    private async void Reload()
-    {
+        var keep = keepPage ? _current : -1;
         var generation = ++_generation;
-        PageViews.Clear();
-        _words = null;
-        _current = -1;
-        PageImage.Source = null;
-        OverlayCanvas.Children.Clear();
-        Raise(nameof(HasWords));
-        Raise(nameof(PageLabel));
         var doc = _doc;
-        if (doc is null) return;
+        var views = new List<PageView>();
 
-        if (doc.Status == DocStatus.Done && doc.FilePath is { } path && File.Exists(path))
+        if (doc is { Status: DocStatus.Done, FilePath: { } path } && File.Exists(path))
         {
             try
             {
@@ -164,33 +168,56 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
                 }
                 if (generation != _generation || _pdf is null) return;
                 for (uint i = 0; i < _pdf.PageCount; i++)
-                    PageViews.Add(new PageView { Index = (int)i, PdfPage = i, Label = $"{i + 1}" });
-                ShowPage(0);
-                foreach (var v in PageViews.ToList())
-                {
-                    if (generation != _generation) return;
-                    v.Thumb = await RenderPdfPageAsync(_pdf, v.PdfPage, 160);
-                }
-                var words = await Task.Run(() => OcrSession.ReadWordsAsync(ViewModel.Settings, path, CancellationToken.None));
-                if (generation != _generation) return;
-                _words = words;
-                Raise(nameof(HasWords));
-                LayoutOverlay();
+                    views.Add(new PageView { Index = (int)i, PdfPage = i, Label = $"{i + 1}" });
             }
             catch (Exception ex)
             {
                 EventLog.Write("error", new { where = "preview", ex.Message });
             }
         }
-        else
+        else if (doc is not null)
         {
             foreach (var p in doc.Pages)
+                views.Add(new PageView { Index = views.Count, ImagePath = p.ImagePath, Label = $"{p.Number}", Dim = p.State == PageState.Blank ? 0.35 : 1 });
+        }
+        if (generation != _generation) return;
+
+        _words = null;
+        PageViews.Clear();
+        foreach (var v in views) PageViews.Add(v);
+        OverlayCanvas.Children.Clear();
+        if (PageViews.Count == 0)
+        {
+            _current = -1;
+            PageImage.Source = null;
+            Raise(nameof(PageLabel));
+            Raise(nameof(HasWords));
+            UpdateFaderLinks();
+            return;
+        }
+        ShowPage(keep >= 0 ? Math.Min(keep, PageViews.Count - 1) : (doc?.Status == DocStatus.Done ? 0 : PageViews.Count - 1));
+
+        foreach (var v in views)
+        {
+            if (generation != _generation) return;
+            if (v.ImagePath is not null) await LoadThumbFromFileAsync(v, generation);
+            else if (_pdf is not null) v.Thumb = await RenderPdfPageAsync(_pdf, v.PdfPage, 120);
+        }
+        if (doc?.Status == DocStatus.Done && doc.FilePath is { } pdfPath)
+        {
+            try
             {
-                var view = new PageView { Index = PageViews.Count, ImagePath = p.ImagePath, Label = PageText(p), Dim = p.State == PageState.Blank ? 0.35 : 1 };
-                PageViews.Add(view);
-                _ = LoadThumbFromFileAsync(view, generation);
+                var words = await Task.Run(() => OcrSession.ReadWordsAsync(ViewModel.Settings, pdfPath, CancellationToken.None));
+                if (generation != _generation) return;
+                _words = words;
+                Raise(nameof(HasWords));
+                UpdateFaderLinks();
+                LayoutOverlay();
             }
-            if (PageViews.Count > 0) ShowPage(PageViews.Count - 1);
+            catch (Exception ex)
+            {
+                EventLog.Write("error", new { where = "words", ex.Message });
+            }
         }
     }
 
@@ -198,7 +225,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     {
         try
         {
-            var bmp = await LoadImageFileAsync(view.ImagePath!, 160);
+            var bmp = await LoadImageFileAsync(view.ImagePath!, 120);
             if (generation == _generation) view.Thumb = bmp;
         }
         catch
@@ -233,6 +260,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         var generation = _generation;
         Raise(nameof(PageLabel));
         Raise(nameof(HasWords));
+        UpdateFaderLinks();
         if (Thumbs.SelectedIndex != index) Thumbs.SelectedIndex = index;
         var view = PageViews[index];
         try
@@ -253,13 +281,14 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     private void FitPage()
     {
-        var w = Math.Max(100, PageScroller.ActualWidth - 8);
+        var w = Math.Max(100, PageScroller.ActualWidth - 16);
         PageHost.Width = w;
         if (PageImage.Source is BitmapImage b && b.PixelWidth > 0) PageHost.Height = w * b.PixelHeight / b.PixelWidth;
     }
 
     private void PageHost_SizeChanged(object sender, SizeChangedEventArgs e) => LayoutOverlay();
 
+    /// <summary>Recognized words on top of the scan: one font size per line, each word stretched to its width.</summary>
     private void LayoutOverlay()
     {
         OverlayCanvas.Children.Clear();
@@ -267,23 +296,45 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         double w = PageHost.ActualWidth, h = PageHost.ActualHeight;
         if (w <= 0 || h <= 0) return;
         var brush = (Brush)Application.Current.Resources["OverlayTextBrush"];
-        foreach (var word in _words[_current])
+        foreach (var line in GroupLines(_words[_current]))
         {
-            var tb = new TextBlock
+            var heights = line.Select(x => x.H).OrderBy(x => x).ToList();
+            var lineH = heights[heights.Count / 2] * h;
+            var top = line.Min(x => x.Y) * h;
+            foreach (var word in line)
             {
-                Text = word.Text,
-                FontSize = Math.Max(4, word.H * h * 0.95),
-                Foreground = brush,
-                LineHeight = word.H * h,
-            };
-            Canvas.SetLeft(tb, word.X * w);
-            Canvas.SetTop(tb, word.Y * h - word.H * h * 0.18);
-            OverlayCanvas.Children.Add(tb);
+                var tb = new TextBlock { Text = word.Text, FontSize = Math.Max(4, lineH * 1.2), Foreground = brush, TextLineBounds = TextLineBounds.Tight };
+                tb.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                var mw = tb.DesiredSize.Width;
+                if (mw > 0) tb.RenderTransform = new ScaleTransform { ScaleX = word.W * w / mw, ScaleY = 1 };
+                Canvas.SetLeft(tb, word.X * w);
+                Canvas.SetTop(tb, top);
+                OverlayCanvas.Children.Add(tb);
+            }
         }
         ApplyFade();
     }
 
-    private void FadeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e) => ApplyFade();
+    private static IEnumerable<List<OcrWord>> GroupLines(List<OcrWord> words)
+    {
+        var lines = new List<List<OcrWord>>();
+        foreach (var wd in words.OrderBy(x => x.Y + x.H / 2))
+        {
+            var cy = wd.Y + wd.H / 2;
+            var line = lines.LastOrDefault();
+            if (line is not null && Math.Abs(line.Average(x => x.Y + x.H / 2) - cy) < Math.Max(wd.H, line.Average(x => x.H)) * 0.5)
+                line.Add(wd);
+            else
+                lines.Add([wd]);
+        }
+        return lines;
+    }
+
+    private void FadeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        ApplyFade();
+        UpdateFaderLinks();
+    }
 
     private void ApplyFade()
     {
@@ -292,9 +343,53 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         OverlayCanvas.Opacity = t;
     }
 
+    /// <summary>The active end of the fader ("Scan" or "Text") is highlighted.</summary>
+    private void UpdateFaderLinks()
+    {
+        var accent = Res("AccentTextFillColorPrimaryBrush");
+        var normal = Res("TextFillColorSecondaryBrush");
+        ShowScanLink.Foreground = FadeSlider.Value <= 50 ? accent : normal;
+        ShowTextLink.Foreground = FadeSlider.Value > 50 ? accent : normal;
+    }
+
     private void ShowScan_Click(object sender, RoutedEventArgs e) => FadeSlider.Value = 0;
 
     private void ShowText_Click(object sender, RoutedEventArgs e) => FadeSlider.Value = 100;
+
+    // ---- drag to pan ----
+
+    private bool _panning;
+    private Windows.Foundation.Point _panStart;
+    private double _panH, _panV;
+
+    private void PageHost_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var pt = e.GetCurrentPoint(PageScroller);
+        if (!pt.Properties.IsLeftButtonPressed) return;
+        _panning = true;
+        _panStart = pt.Position;
+        _panH = PageScroller.HorizontalOffset;
+        _panV = PageScroller.VerticalOffset;
+        PageHost.CapturePointer(e.Pointer);
+        ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeAll);
+        e.Handled = true;
+    }
+
+    private void PageHost_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_panning) return;
+        var p = e.GetCurrentPoint(PageScroller).Position;
+        PageScroller.ChangeView(_panH - (p.X - _panStart.X), _panV - (p.Y - _panStart.Y), null, true);
+        e.Handled = true;
+    }
+
+    private void PageHost_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_panning) return;
+        _panning = false;
+        PageHost.ReleasePointerCaptures();
+        ProtectedCursor = null;
+    }
 
     private void Thumbs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -305,28 +400,67 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     private void NextPage_Click(object sender, RoutedEventArgs e) => ShowPage(Math.Min(PageViews.Count - 1, _current + 1));
 
-    private async Task<string> AskBlankGlassPageAsync(int number)
+    // ---- splitter ----
+
+    private bool _dragging;
+    private double _dragStartX;
+    private double _dragStartWidth;
+    private double _lastVisibleWidth = 260;
+
+    private void ApplyListWidth(double width)
     {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = $"Seite {number} ist leer",
-            Content = "Liegt die Vorlage mit der Schrift nach unten auf dem Glas?",
-            PrimaryButtonText = "Nochmal scannen",
-            SecondaryButtonText = "Trotzdem behalten",
-            CloseButtonText = "Weglassen",
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        var result = await dialog.ShowAsync();
-        return result switch
-        {
-            ContentDialogResult.Primary => "rescan",
-            ContentDialogResult.Secondary => "keep",
-            _ => "drop",
-        };
+        if (width < 120) width = 0;
+        width = Math.Min(width, 600);
+        ListColumn.Width = new GridLength(width);
+        ListCard.Visibility = width == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (width > 0) _lastVisibleWidth = width;
     }
 
-    // ---- name, sides, folder ----
+    private void Splitter_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _dragging = true;
+        _dragStartX = e.GetCurrentPoint(this).Position.X;
+        _dragStartWidth = ListColumn.Width.Value;
+        Splitter.CapturePointer(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void Splitter_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging) return;
+        var dx = e.GetCurrentPoint(this).Position.X - _dragStartX;
+        ApplyListWidth(Math.Max(0, _dragStartWidth + dx));
+    }
+
+    private void Splitter_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        Splitter.ReleasePointerCaptures();
+        ViewModel.ListWidth = ListColumn.Width.Value;
+        EventLog.Write("ui", new { setting = "listWidth", value = ListColumn.Width.Value });
+    }
+
+    private void Splitter_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        ApplyListWidth(ListColumn.Width.Value == 0 ? _lastVisibleWidth : 0);
+        ViewModel.ListWidth = ListColumn.Width.Value;
+        EventLog.Write("ui", new { setting = "listWidth", value = ListColumn.Width.Value });
+    }
+
+    private void Splitter_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
+        SplitterGrip.Opacity = 0.8;
+    }
+
+    private void Splitter_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging) ProtectedCursor = null;
+        SplitterGrip.Opacity = 0.35;
+    }
+
+    // ---- name, source, folder, book ----
 
     private void NameBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -352,11 +486,10 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         GlassToggle.IsChecked = ViewModel.SourceIndex == 2;
     }
 
-    private void FolderBox_LostFocus(object sender, RoutedEventArgs e) => SetFolder(FolderBox.Text);
-
-    private void FolderBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    private void DiscardConfirm_Click(object sender, RoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Enter) SetFolder(FolderBox.Text);
+        DiscardFlyout.Hide();
+        ViewModel.DiscardBookCommand.Execute(null);
     }
 
     private async void PickFolder_Click(object sender, RoutedEventArgs e)
@@ -365,17 +498,8 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         picker.FileTypeFilter.Add("*");
         WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
         var folder = await picker.PickSingleFolderAsync();
-        if (folder is not null)
-        {
-            FolderBox.Text = folder.Path;
-            SetFolder(folder.Path);
-        }
-    }
-
-    private void SetFolder(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path) || path == ViewModel.OutputFolder) return;
-        ViewModel.OutputFolder = path;
+        if (folder is null || folder.Path == ViewModel.OutputFolder) return;
+        ViewModel.OutputFolder = folder.Path;
         ViewModel.ReloadDocuments();
     }
 
@@ -387,43 +511,37 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static bool Is(int value, int expected) => value == expected;
 
-    public static double DimIf(bool v) => v ? 0.5 : 1;
+    public static double DimUnless(bool v) => v ? 1 : 0.45;
 
-    public static string ScanLabel(bool bookActive) => bookActive ? "Nächste Seite" : "Scannen";
+    public static double OneIf(bool v) => v ? 1 : 0.35;
 
-    public static string FinishLabel(int pages) => pages == 1 ? "Fertig · 1 Seite" : $"Fertig · {pages} Seiten";
-
-    public static Visibility ShowFinish(bool bookActive, bool scanning) => bookActive && !scanning ? Visibility.Visible : Visibility.Collapsed;
-
-    public static bool NotNull(object? o) => o is not null;
+    public static double OneIfAny(int n) => n > 0 ? 1 : 0;
 
     public static Visibility Hidden(bool v) => v ? Visibility.Collapsed : Visibility.Visible;
 
-    public static Visibility ShowIfMany(int n) => n > 1 ? Visibility.Visible : Visibility.Collapsed;
+    public static Visibility ShowIfNotNull(object? o) => o is null ? Visibility.Collapsed : Visibility.Visible;
 
-    public static Visibility ShowIfAny(int n) => n > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public static string ScanLabel(bool bookActive) => bookActive ? "Nächste Seite" : "Scannen";
 
-    public static InfoBarSeverity Severity(bool error) => error ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
+    public static string DiscardQuestion(int pages) => pages == 1 ? "1 Seite verwerfen?" : $"{pages} Seiten verwerfen?";
 
-    public static Brush SummaryBrush(bool problem) => problem ? Res("ProblemBrush") : Res("TextFillColorPrimaryBrush");
+    public static Brush StatusBrush(bool problem) => problem ? Res("ProblemBrush") : Res("TextFillColorSecondaryBrush");
 
     public static Brush DeviceStroke(bool problem) => problem ? Res("ProblemBrush") : Res("DeviceLineBrush");
 
     public static Brush LampBrush(bool problem) => problem ? Res("ProblemBrush") : Res("OkBrush");
 
-    public static string ConnectionTip(bool usb, bool net, string host) =>
-        $"USB: {(usb ? "verbunden" : "nicht verbunden")}\nNetz: {(net ? $"verbunden ({host})" : "nicht erreichbar")}";
-
-    public static double InkHeight(int percent) => Math.Max(2, 42 * percent / 100.0);
-
-    public static string InkTip(string color, int percent) => color switch
+    public static string ConnectionTip(bool usb, bool net) => (usb, net) switch
     {
-        "BK" => "Schwarz",
-        "C" => "Cyan",
-        "M" => "Magenta",
-        "Y" => "Gelb",
-        _ => color,
-    } + $": etwa {percent} %";
+        (true, true) => "Verbunden über USB und Netz",
+        (false, true) => "Verbunden über das Netz",
+        (true, false) => "Nur über USB verbunden, Scannen braucht das Netz",
+        _ => "Drucker nicht erreichbar",
+    };
+
+    public static double InkHeight(int percent) => Math.Max(2, 34 * percent / 100.0);
+
+    public static string InkTip(string color, int percent) => $"{MainPageViewModel.ColorName(color)}: etwa {percent} %";
 
     public static Brush InkBrush(string color) => new SolidColorBrush(color switch
     {
@@ -432,7 +550,4 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         "Y" => ColorHelper.FromArgb(255, 245, 200, 0),
         _ => ColorHelper.FromArgb(255, 30, 30, 30),
     });
-
-    public static string AboutText(string host) =>
-        $"Brother MFC-J5730DW · {host}\nScanpult {typeof(MainPage).Assembly.GetName().Version?.ToString(3)} · Texterkennung auf diesem PC";
 }

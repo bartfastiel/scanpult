@@ -25,12 +25,17 @@ public partial class DocumentItem : ObservableObject
 
     public ObservableCollection<PageItem> Pages { get; } = [];
 
-    [ObservableProperty] public partial DocStatus Status { get; set; } = DocStatus.Scanning;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
+    public partial DocStatus Status { get; set; } = DocStatus.Scanning;
+
     [ObservableProperty] public partial string Info { get; set; } = "";
     [ObservableProperty] public partial string? FilePath { get; set; }
     [ObservableProperty] public partial string NameDraft { get; set; } = "";
     [ObservableProperty] public partial string DisplayName { get; set; } = "";
     [ObservableProperty] public partial int PdfPages { get; set; }
+
+    public bool IsBusy => Status is DocStatus.Scanning or DocStatus.Ocr;
 
     internal OcrSession? Ocr { get; set; }
 
@@ -39,19 +44,8 @@ public partial class DocumentItem : ObservableObject
     public int Recognized => Pages.Count(p => p.State == PageState.Recognized);
     public int Content => Scanned - Blank;
 
-    /// <summary>One short line for the list: what is going on with this document.</summary>
-    public void RefreshInfo()
-    {
-        static string Pg(int n) => n == 1 ? "1 Seite" : $"{n} Seiten";
-        Info = Status switch
-        {
-            DocStatus.Scanning when Mode == ScanMode.Platen => $"{Pg(Scanned)} vom Glas",
-            DocStatus.Scanning => Scanned == 0 ? "scannt …" : $"scannt · {Pg(Scanned)}",
-            DocStatus.Ocr => $"Text wird erkannt · {Recognized} von {Content}",
-            DocStatus.Done => Pg(PdfPages) + (Blank > 0 ? $" · {Blank} leere entfernt" : ""),
-            _ => Info,
-        };
-    }
+    /// <summary>The list shows only when; progress lives in the status line.</summary>
+    public static string When(DateTime t) => t.Date == DateTime.Today ? $"heute {t:HH:mm}" : t.Date == DateTime.Today.AddDays(-1) ? $"gestern {t:HH:mm}" : $"{t:dd.MM.yyyy}";
 
     public object ToJson() => new { Id, DisplayName, Status = Status.ToString(), Info, FilePath, Mode = Mode.ToString(), NameDraft, Scanned, Blank, Recognized, PdfPages };
 }
@@ -70,54 +64,105 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     private int _nextId = 1;
     private DocumentItem? _book;
     private int _autoGeneration;
+    private bool _autoPending;
+    private bool _glass;
+    private int _errorGeneration;
 
     public ObservableCollection<DocumentItem> Documents { get; } = [];
 
     [ObservableProperty] public partial DocumentItem? Selected { get; set; }
 
     // ---- device ----
-    [ObservableProperty] public partial string DeviceSummary { get; set; } = "Suche den Drucker …";
-    [ObservableProperty] public partial bool DeviceProblem { get; set; }
+    [ObservableProperty] public partial string DeviceSummary { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusIsProblem), nameof(WaitingForPaper), nameof(ShowScanButton))]
+    public partial bool DeviceProblem { get; set; }
+
     [ObservableProperty] public partial bool UsbPresent { get; set; }
-    [ObservableProperty] public partial bool NetworkReachable { get; set; }
-    [ObservableProperty] public partial IReadOnlyList<InkLevel> Ink { get; set; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WaitingForPaper))]
+    public partial bool NetworkReachable { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(InkLow), nameof(InkLowText), nameof(InkLowColor))]
+    public partial IReadOnlyList<InkLevel> Ink { get; set; } = [];
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ScanDuplexCommand), nameof(ScanSimplexCommand))]
+    [NotifyPropertyChangedFor(nameof(WaitingForPaper), nameof(ShowScanButton))]
     public partial bool PaperInFeeder { get; set; }
 
-    // ---- activity ----
+    /// <summary>A cartridge is nearly empty: the only ink state shown outside the settings.</summary>
+    public bool InkLow => Ink.Any(i => i.Percent <= 10);
+
+    public string InkLowColor => Ink.Where(i => i.Percent <= 10).OrderBy(i => i.Percent).Select(i => i.Color).FirstOrDefault() ?? "";
+
+    public string InkLowText => string.Join(", ", Ink.Where(i => i.Percent <= 10).Select(i => ColorName(i.Color))) + " fast leer";
+
+    public static string ColorName(string c) => c switch { "BK" => "Schwarz", "C" => "Cyan", "M" => "Magenta", "Y" => "Gelb", _ => c };
+
+    // ---- activity / status line ----
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ScanDuplexCommand), nameof(ScanSimplexCommand), nameof(ScanPlatenCommand), nameof(FinishBookCommand), nameof(CancelCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ScanDuplexCommand), nameof(ScanSimplexCommand), nameof(ScanPlatenCommand), nameof(FinishBookCommand), nameof(CancelCommand), nameof(DiscardBookCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowScanButton), nameof(WaitingForPaper), nameof(CanChangeSource))]
     public partial bool IsScanning { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
     public partial string ActivityText { get; set; } = "";
 
-    public bool HasActivity => ActivityText.Length > 0;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusIsProblem))]
+    public partial bool ActivityIsError { get; set; }
 
-    [ObservableProperty] public partial bool ActivityIsError { get; set; }
-
-    /// <summary>Something is running (shows the progress bar); false for hints and errors.</summary>
     [ObservableProperty] public partial bool ActivityBusy { get; set; }
 
+    /// <summary>One status line: a device problem wins, otherwise what is happening (or nothing).</summary>
+    public string StatusText => DeviceProblem && !string.IsNullOrEmpty(DeviceSummary) ? DeviceSummary : ActivityText;
+
+    public bool StatusIsProblem => DeviceProblem || ActivityIsError;
+
+    /// <summary>The last glass page came out blank; the status line asks "Nochmal scannen" / "Behalten".</summary>
+    [ObservableProperty] public partial bool BlankPrompt { get; set; }
+
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(FinishBookCommand), nameof(ScanCommand), nameof(ScanDuplexCommand), nameof(ScanSimplexCommand), nameof(CancelCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FinishBookCommand), nameof(ScanCommand), nameof(ScanDuplexCommand), nameof(ScanSimplexCommand), nameof(CancelCommand), nameof(DiscardBookCommand))]
+    [NotifyPropertyChangedFor(nameof(CanChangeSource))]
     public partial bool BookActive { get; set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(FinishBookCommand))]
     public partial int BookPageCount { get; set; }
 
-    /// <summary>Scan automatically as soon as paper is put into the feeder.</summary>
-    [ObservableProperty] public partial bool AutoScan { get; set; }
+    /// <summary>Source and scan settings are locked while a scan or a glass document is open.</summary>
+    public bool CanChangeSource => !IsScanning && !BookActive;
+
+    // ---- auto mode ----
+    /// <summary>Preference: scan as soon as paper is in the feeder (persisted; inactive on the glass).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowScanButton), nameof(WaitingForPaper))]
+    public partial bool AutoScan { get; set; }
 
     partial void OnAutoScanChanged(bool value)
     {
-        EventLog.Write("ui", new { setting = "autoScan", value });
+        if (_settings.AutoScan != value)
+        {
+            _settings.AutoScan = value;
+            _settings.Save();
+            EventLog.Write("ui", new { setting = "autoScan", value });
+        }
         if (value && PaperInFeeder && !IsScanning) ScheduleAutoScan();
     }
+
+    private bool AutoActive => AutoScan && !_glass;
+
+    /// <summary>The scan button is shown unless auto mode is idle and doing the job (or about to).</summary>
+    public bool ShowScanButton => !IsScanning && !WaitingForPaper && !_autoPending;
+
+    /// <summary>Auto mode is on, the printer is fine and the feeder is empty.</summary>
+    public bool WaitingForPaper => !IsScanning && AutoActive && NetworkReachable && !DeviceProblem && !PaperInFeeder;
 
     // ---- persisted settings ----
 
@@ -127,21 +172,19 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         get => _glass ? 2 : _settings.Duplex ? 0 : 1;
         set
         {
-            if (value == SourceIndex || BookActive) return;
+            if (value == SourceIndex || !CanChangeSource) return;
             _glass = value == 2;
             if (value < 2) _settings.Duplex = value == 0;
             _settings.Save();
             EventLog.Write("ui", new { setting = "source", value = value switch { 0 => "duplex", 1 => "simplex", _ => "glass" } });
             OnPropertyChanged();
-            OnPropertyChanged(nameof(Duplex));
             OnPropertyChanged(nameof(IsGlass));
+            OnPropertyChanged(nameof(ShowScanButton));
+            OnPropertyChanged(nameof(WaitingForPaper));
             ScanCommand.NotifyCanExecuteChanged();
-            if (_glass) AutoScan = false;
-            UpdateActivity();
+            if (!_glass && AutoScan && PaperInFeeder) ScheduleAutoScan();
         }
     }
-
-    private bool _glass;
 
     public bool IsGlass => _glass;
 
@@ -153,7 +196,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             if (value == _settings.Duplex) return;
             _settings.Duplex = value;
             _settings.Save();
-            EventLog.Write("ui", new { setting = "duplex", value });
             OnPropertyChanged();
             OnPropertyChanged(nameof(SourceIndex));
         }
@@ -190,28 +232,26 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         }
     }
 
-    /// <summary>0 = Farbe, 1 = Graustufen.</summary>
-    public int ColorIndex
+    public bool Color
     {
-        get => _settings.Color ? 0 : 1;
+        get => _settings.Color;
         set
         {
-            var color = value == 0;
-            if (color == _settings.Color) return;
-            _settings.Color = color;
+            if (value == _settings.Color) return;
+            _settings.Color = value;
             _settings.Save();
-            EventLog.Write("ui", new { setting = "color", value = color });
+            EventLog.Write("ui", new { setting = "color", value });
             OnPropertyChanged();
         }
     }
 
-    /// <summary>0 = 150, 1 = 200, 2 = 300, 3 = 600 dpi.</summary>
-    public int DpiIndex
+    /// <summary>0 = Klein (150 dpi), 1 = Normal (300 dpi), 2 = Fein (600 dpi).</summary>
+    public int QualityIndex
     {
-        get => _settings.Dpi switch { 150 => 0, 200 => 1, 600 => 3, _ => 2 };
+        get => _settings.Dpi switch { <= 200 => 0, >= 600 => 2, _ => 1 };
         set
         {
-            var dpi = value switch { 0 => 150, 1 => 200, 3 => 600, _ => 300 };
+            var dpi = value switch { 0 => 150, 2 => 600, _ => 300 };
             if (dpi == _settings.Dpi) return;
             _settings.Dpi = dpi;
             _settings.Save();
@@ -246,15 +286,32 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         }
     }
 
+    public double ListWidth
+    {
+        get => _settings.ListWidth;
+        set
+        {
+            if (Math.Abs(value - _settings.ListWidth) < 0.5) return;
+            _settings.ListWidth = value;
+            _settings.Save();
+        }
+    }
+
     public string PrinterHost => _settings.PrinterHost;
     public int ControlPort => _settings.ControlPort;
     internal Settings Settings => _settings;
+
+    /// <summary>Close was requested while work was pending: finish it, then quit.</summary>
+    public bool CloseWhenIdle { get; private set; }
+
+    public bool HasPendingWork => IsScanning || BookActive || Documents.Any(d => d.Status == DocStatus.Ocr);
 
     public MainPageViewModel(Action<Action> ui)
     {
         _ui = ui;
         Directory.CreateDirectory(AppPaths.WorkDir);
         CleanOldWork();
+        AutoScan = _settings.AutoScan;
         _monitor = new DeviceMonitor(() => _settings.PrinterHost);
         _monitor.Changed += s => _ui(() => ApplyDevice(s));
         _monitor.Start();
@@ -264,23 +321,38 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     private void ApplyDevice(DeviceState s)
     {
         var paperArrived = s.PaperInFeeder && !PaperInFeeder;
+        var problemSolved = DeviceProblem && !(s.IsProblem || !s.NetworkReachable);
         DeviceSummary = s.Summary;
         DeviceProblem = s.IsProblem || !s.NetworkReachable;
         UsbPresent = s.UsbPresent;
         NetworkReachable = s.NetworkReachable;
         PaperInFeeder = s.PaperInFeeder;
         Ink = s.Ink;
+        OnPropertyChanged(nameof(StatusText));
         ScanPlatenCommand.NotifyCanExecuteChanged();
-        if (paperArrived && AutoScan && !IsScanning) ScheduleAutoScan();
+        ScanCommand.NotifyCanExecuteChanged();
+        if (problemSolved || (paperArrived && ActivityIsError)) DismissError();
+        if (paperArrived && AutoActive && !IsScanning) ScheduleAutoScan();
     }
 
     private void ScheduleAutoScan()
     {
         var generation = ++_autoGeneration;
+        _autoPending = true;
+        OnPropertyChanged(nameof(ShowScanButton));
+        ActivityBusy = true;
+        ActivityText = "Scannt gleich …";
         // a moment to straighten the stack
         _ = Task.Delay(TimeSpan.FromSeconds(2.5)).ContinueWith(_ => _ui(() =>
         {
-            if (generation != _autoGeneration || !AutoScan || IsScanning || !PaperInFeeder || BookActive) return;
+            if (generation != _autoGeneration) return;
+            _autoPending = false;
+            OnPropertyChanged(nameof(ShowScanButton));
+            if (!AutoActive || IsScanning || !PaperInFeeder || BookActive || DeviceProblem)
+            {
+                UpdateActivity();
+                return;
+            }
             EventLog.Write("auto.scan", new { duplex = Duplex });
             _ = StartScanAsync(Duplex ? ScanMode.Duplex : ScanMode.Simplex);
         }));
@@ -291,14 +363,14 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         try
         {
             if (!Directory.Exists(_settings.OutputFolder)) return;
-            foreach (var f in new DirectoryInfo(_settings.OutputFolder).GetFiles("*.pdf").OrderByDescending(f => f.LastWriteTime).Take(12).Reverse())
+            foreach (var f in new DirectoryInfo(_settings.OutputFolder).GetFiles("*.pdf").OrderByDescending(f => f.LastWriteTime).Take(20).Reverse())
             {
                 var name = Path.GetFileNameWithoutExtension(f.Name);
                 Documents.Insert(0, new DocumentItem
                 {
                     Id = _nextId++, Created = f.LastWriteTime, GenericName = name, Mode = ScanMode.Duplex,
                     Status = DocStatus.Done, FilePath = f.FullName, DisplayName = name, NameDraft = name,
-                    Info = f.LastWriteTime.Date == DateTime.Today ? $"heute {f.LastWriteTime:HH:mm}" : $"{f.LastWriteTime:dd.MM.yyyy}",
+                    Info = DocumentItem.When(f.LastWriteTime),
                 });
             }
             Selected = Documents.FirstOrDefault();
@@ -311,7 +383,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     public void ReloadDocuments()
     {
-        var busy = Documents.Where(d => d.Status is DocStatus.Scanning or DocStatus.Ocr).ToList();
+        var busy = Documents.Where(d => d.IsBusy).ToList();
         Documents.Clear();
         LoadRecentDocuments();
         foreach (var d in busy) Documents.Insert(0, d);
@@ -319,7 +391,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     // ---- commands ----
 
-    private bool CanScanFeeder() => !IsScanning && !BookActive && PaperInFeeder;
+    private bool CanScanFeeder() => !IsScanning && !BookActive && PaperInFeeder && !DeviceProblem;
 
     private bool CanScanSelected() => _glass ? CanScanPlaten() : CanScanFeeder();
 
@@ -335,9 +407,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     private bool CanScanPlaten() => !IsScanning && NetworkReachable;
 
-    partial void OnNetworkReachableChanged(bool value) => ScanCommand.NotifyCanExecuteChanged();
-
-    /// <summary>Book/series: one page from the glass, appended to the open book.</summary>
     [RelayCommand(CanExecute = nameof(CanScanPlaten))]
     private Task ScanPlaten() => StartScanAsync(ScanMode.Platen);
 
@@ -348,28 +417,37 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     {
         EventLog.Write("ui", new { button = "book-finish", pages = BookPageCount });
         if (_book is null) return;
+        if (BlankPrompt) DropBlankPage();
         var doc = _book;
         _book = null;
         BookActive = false;
         BookPageCount = 0;
+        if (doc.Pages.Count == 0) { Discard(doc); UpdateActivity(); return; }
         _ = FinishDocumentAsync(doc);
     }
 
-    private bool CanCancel() => IsScanning || BookActive;
+    private bool CanCancel() => IsScanning;
 
+    /// <summary>Stops the running scan.</summary>
     [RelayCommand(CanExecute = nameof(CanCancel))]
     private void Cancel()
     {
-        EventLog.Write("ui", new { button = "cancel", scanning = IsScanning, book = BookActive });
-        if (IsScanning)
-        {
-            _scanCts?.Cancel();
-            return;
-        }
+        EventLog.Write("ui", new { button = "cancel" });
+        _scanCts?.Cancel();
+    }
+
+    private bool CanDiscardBook() => BookActive && !IsScanning;
+
+    /// <summary>Throws away the open glass document (asked for confirmation in the view).</summary>
+    [RelayCommand(CanExecute = nameof(CanDiscardBook))]
+    private void DiscardBook()
+    {
+        EventLog.Write("ui", new { button = "book-discard", pages = BookPageCount });
         if (_book is not null) Discard(_book);
         _book = null;
         BookActive = false;
         BookPageCount = 0;
+        BlankPrompt = false;
         UpdateActivity();
     }
 
@@ -395,7 +473,41 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         }
         catch (Exception ex)
         {
-            ShowError("Ordner lässt sich nicht öffnen: " + ex.Message);
+            ShowError("Ablage nicht erreichbar", ex);
+        }
+    }
+
+    // ---- blank glass page ----
+
+    [RelayCommand]
+    private Task RescanBlank()
+    {
+        EventLog.Write("ui", new { button = "blank-rescan" });
+        DropBlankPage();
+        return ScanCommand.CanExecute(null) ? ScanCommand.ExecuteAsync(null) : Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    private void KeepBlank()
+    {
+        EventLog.Write("ui", new { button = "blank-keep" });
+        BlankPrompt = false;
+        if (_book?.Pages.LastOrDefault() is { } page)
+        {
+            page.State = PageState.Scanned;
+            _book.Ocr?.AddPage(page.Number, page.ImagePath, force: true);
+        }
+        UpdateActivity();
+    }
+
+    private void DropBlankPage()
+    {
+        BlankPrompt = false;
+        if (_book?.Pages.LastOrDefault() is { State: PageState.Blank } page)
+        {
+            _book.Ocr?.DropPage(page.Number);
+            _book.Pages.Remove(page);
+            BookPageCount = _book.Pages.Count;
         }
     }
 
@@ -405,6 +517,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     {
         EventLog.Write("ui", new { button = mode.ToString().ToLowerInvariant(), paperInFeeder = PaperInFeeder, auto = AutoScan });
         if (IsScanning) return;
+        if (BlankPrompt) DropBlankPage(); // "Nächste Seite" while asked: the blank page is left out
         ActivityIsError = false;
 
         DocumentItem doc;
@@ -417,14 +530,14 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             var number = _settings.NextNumber++;
             _settings.Save();
             var generic = DocumentNaming.Generic(DateTime.Now, number);
-            doc = new DocumentItem { Id = _nextId++, Created = DateTime.Now, GenericName = generic, Mode = mode, DisplayName = generic, NameDraft = generic };
+            doc = new DocumentItem { Id = _nextId++, Created = DateTime.Now, GenericName = generic, Mode = mode, DisplayName = generic, NameDraft = generic, Info = DocumentItem.When(DateTime.Now) };
             try
             {
                 doc.Ocr = new OcrSession(_settings);
             }
             catch (Exception ex)
             {
-                ShowError(ex.Message);
+                ShowError("Texterkennung startet nicht", ex);
                 return;
             }
             WireOcr(doc);
@@ -439,7 +552,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
         IsScanning = true;
         doc.Status = DocStatus.Scanning;
-        doc.RefreshInfo();
         UpdateActivity();
         _scanCts = new CancellationTokenSource();
         var dir = Path.Combine(AppPaths.WorkDir, $"{doc.GenericName}_{doc.Id}");
@@ -448,15 +560,20 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             var token = _scanCts.Token;
             var first = doc.Pages.Count + 1;
             var files = await Task.Run(() => _scanner.ScanAsync(mode, _settings, dir, first,
-                (n, path) => _ui(() =>
+                (n, path) =>
                 {
-                    doc.Pages.Add(new PageItem { Number = n, ImagePath = path, State = PageState.Scanned });
-                    doc.Ocr?.AddPage(n, path);
-                    doc.RefreshInfo();
-                    UpdateActivity();
-                }), token));
+                    // glass pages are checked right away, before "Nächste Seite" is possible again
+                    var blank = mode == ScanMode.Platen && _settings.RemoveBlankPages && ImageCheck.IsBlank(path);
+                    _ui(() =>
+                    {
+                        doc.Pages.Add(new PageItem { Number = n, ImagePath = path, State = blank ? PageState.Blank : PageState.Scanned });
+                        if (blank) BlankPrompt = true;
+                        else doc.Ocr?.AddPage(n, path);
+                        UpdateActivity();
+                    });
+                }, token));
             EventLog.Write("scan.done", new { doc.Id, mode = mode.ToString(), pages = files.Count });
-            if (files.Count == 0) throw new InvalidOperationException("Der Drucker hat keine Seite geliefert.");
+            if (files.Count == 0) throw new InvalidOperationException("no pages");
             if (mode == ScanMode.Platen)
             {
                 BookPageCount = doc.Pages.Count;
@@ -474,14 +591,13 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             if (mode == ScanMode.Platen && doc.Pages.Count > 0)
             {
                 BookPageCount = doc.Pages.Count;
-                if (!cancelled) ShowError(Friendly(ex));
             }
             else
             {
                 Discard(doc);
                 if (doc == _book) { _book = null; BookActive = false; BookPageCount = 0; }
-                if (!cancelled) ShowError(Friendly(ex));
             }
+            if (!cancelled) ShowError(ScanFailure(ex), ex);
             _ = _monitor.RefreshNowAsync();
         }
         finally
@@ -490,6 +606,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             _scanCts?.Dispose();
             _scanCts = null;
             UpdateActivity();
+            CheckCloseWhenIdle();
         }
     }
 
@@ -498,49 +615,14 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         if (doc.Ocr is null) return;
         doc.Ocr.PageChecked += (n, blank) => _ui(() =>
         {
-            if (blank && doc.Pages.FirstOrDefault(p => p.Number == n) is { } p) p.State = PageState.Blank;
-            doc.RefreshInfo();
+            if (blank && doc.Mode != ScanMode.Platen && doc.Pages.FirstOrDefault(p => p.Number == n) is { } p) p.State = PageState.Blank;
             UpdateActivity();
-            if (blank && doc.Mode == ScanMode.Platen && doc == _book) _ = HandleBlankGlassPageAsync(doc, n);
         });
         doc.Ocr.PageRecognized += n => _ui(() =>
         {
             if (doc.Pages.FirstOrDefault(p => p.Number == n) is { } p) p.State = PageState.Recognized;
-            doc.RefreshInfo();
             UpdateActivity();
         });
-    }
-
-    private async Task HandleBlankGlassPageAsync(DocumentItem doc, int number)
-    {
-        var choice = AskBlankGlassPage is null ? "drop" : await AskBlankGlassPage(number);
-        EventLog.Write("ui", new { dialog = "blank-glass-page", number, choice });
-        var page = doc.Pages.FirstOrDefault(p => p.Number == number);
-        switch (choice)
-        {
-            case "keep":
-                if (page is not null)
-                {
-                    page.State = PageState.Scanned;
-                    doc.Ocr?.AddPage(number, page.ImagePath, force: true);
-                }
-                break;
-            case "rescan":
-            case "drop":
-                doc.Ocr?.DropPage(number);
-                if (page is not null) doc.Pages.Remove(page);
-                BookPageCount = doc.Pages.Count;
-                if (doc.Pages.Count == 0 && doc == _book)
-                {
-                    Discard(doc);
-                    _book = null;
-                    BookActive = false;
-                }
-                if (choice == "rescan" && ScanCommand.CanExecute(null)) await ScanCommand.ExecuteAsync(null);
-                break;
-        }
-        doc.RefreshInfo();
-        UpdateActivity();
     }
 
     private void Discard(DocumentItem doc)
@@ -555,7 +637,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     private async Task FinishDocumentAsync(DocumentItem doc)
     {
         doc.Status = DocStatus.Ocr;
-        doc.RefreshInfo();
         UpdateActivity();
         string outPdf;
         try
@@ -566,8 +647,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         catch (Exception ex)
         {
             doc.Status = DocStatus.Failed;
-            doc.Info = "Ablage nicht erreichbar";
-            ShowError("Ablage nicht erreichbar: " + ex.Message);
+            ShowError("Ablage nicht erreichbar", ex);
             return;
         }
 
@@ -580,9 +660,10 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             if (!result.Ok)
             {
                 doc.Status = DocStatus.Failed;
-                doc.Info = "Fehler";
-                ShowError(result.Message ?? "Texterkennung fehlgeschlagen");
+                doc.Info = "nicht gespeichert";
+                ShowError("Nicht gespeichert", new InvalidOperationException(result.Message));
                 UpdateActivity();
+                CheckCloseWhenIdle();
                 return;
             }
             var typed = doc.NameDraft;
@@ -590,57 +671,54 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             doc.DisplayName = Path.GetFileNameWithoutExtension(outPdf);
             doc.PdfPages = result.Pages;
             doc.Status = DocStatus.Done;
-            doc.RefreshInfo();
             if (!string.IsNullOrWhiteSpace(typed) && typed != doc.GenericName && typed != doc.DisplayName)
                 RenameFile(doc, typed);
             else
                 doc.NameDraft = doc.DisplayName;
+            if (result.WithoutText > 0) ShowError(result.WithoutText == 1 ? "Eine Seite ohne Texterkennung gespeichert" : $"{result.WithoutText} Seiten ohne Texterkennung gespeichert", null);
             EventLog.Write("doc.ready", doc.ToJson());
             UpdateActivity();
+            CheckCloseWhenIdle();
         });
     }
 
-    /// <summary>The activity line: only while something is happening (or for an error).</summary>
+    /// <summary>The status line: only while something happens (or for a short error).</summary>
     private void UpdateActivity()
     {
-        if (ActivityIsError) { ActivityBusy = false; return; }
-        ActivityBusy = true;
-        static string Pg(int n) => n == 1 ? "1 Seite" : $"{n} Seiten";
-        var scanning = Documents.FirstOrDefault(d => d.Status == DocStatus.Scanning && (IsScanning || d == _book));
+        var scanning = Documents.FirstOrDefault(d => d.Status == DocStatus.Scanning && IsScanning);
         var ocr = Documents.Where(d => d.Status == DocStatus.Ocr).ToList();
-        if (scanning is not null && IsScanning)
-        {
-            var text = scanning.Mode == ScanMode.Platen ? $"Scannt Seite {scanning.Scanned + 1} vom Glas" : scanning.Scanned == 0 ? "Scannt …" : $"Scannt · {Pg(scanning.Scanned)}";
-            if (scanning.Recognized > 0) text += $" · Text auf {scanning.Recognized} erkannt";
-            ActivityText = text;
-        }
-        else if (BookActive && _book is not null)
-        {
-            ActivityBusy = false;
-            ActivityText = $"Seite {_book.Scanned} gescannt · nächste Vorlage auflegen";
-        }
-        else if (_glass && ocr.Count == 0)
-        {
-            ActivityBusy = false;
-            ActivityText = "Vorlage mit der Schrift nach unten auf das Glas legen";
-        }
+        string text;
+        var busy = true;
+        if (scanning is not null)
+            text = scanning.Mode == ScanMode.Platen ? "Scannt …" : scanning.Scanned == 0 ? "Scannt …" : $"Scannt Seite {scanning.Scanned + 1} …";
+        else if (BlankPrompt)
+            (text, busy) = ("Seite leer", false);
         else if (ocr.Count > 0)
-        {
-            var d = ocr[0];
-            ActivityText = $"Text wird erkannt · {d.Recognized} von {d.Content}";
-        }
+            text = $"Texterkennung {Math.Min(ocr[0].Recognized + 1, Math.Max(1, ocr[0].Content))} von {Math.Max(1, ocr[0].Content)}";
+        else if (CloseWhenIdle)
+            text = "Schließt gleich …";
         else
-        {
-            ActivityBusy = false;
-            ActivityText = "";
-        }
+            (text, busy) = ("", false);
+
+        // progress beats an old error; an error stays only while nothing else happens
+        if (ActivityIsError && (busy || BlankPrompt)) ActivityIsError = false;
+        if (ActivityIsError) return;
+        ActivityBusy = busy;
+        ActivityText = text;
     }
 
-    private void ShowError(string message)
+    private void ShowError(string message, Exception? ex)
     {
+        if (ex is not null) EventLog.Write("error", new { message, type = ex.GetType().Name, detail = ex.Message });
+        var generation = ++_errorGeneration;
         ActivityIsError = true;
         ActivityBusy = false;
         ActivityText = message;
+        // errors fade out by themselves
+        _ = Task.Delay(TimeSpan.FromSeconds(12)).ContinueWith(_ => _ui(() =>
+        {
+            if (generation == _errorGeneration && ActivityIsError) DismissError();
+        }));
     }
 
     [RelayCommand]
@@ -650,13 +728,14 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         UpdateActivity();
     }
 
-    private static string Friendly(Exception ex)
+    private static string ScanFailure(Exception ex)
     {
         var s = (ex.Message + " " + ex.InnerException?.Message).ToLowerInvariant();
-        if (s.Contains("jam")) return "Papierstau. Papier vorsichtig herausziehen und neu einlegen.";
-        if (s.Contains("no pages") || s.Contains("feeder empty")) return "Kein Papier im Einzug.";
-        if (s.Contains("busy")) return "Der Drucker ist gerade beschäftigt. Gleich noch einmal versuchen.";
-        return ex.Message;
+        if (s.Contains("jam")) return "Scan abgebrochen";
+        if (s.Contains("no pages") || s.Contains("feeder empty")) return "Kein Papier im Einzug";
+        if (s.Contains("busy")) return "Drucker beschäftigt";
+        if (ex is TimeoutException) return "Drucker antwortet nicht";
+        return "Scan fehlgeschlagen";
     }
 
     private void RenameFile(DocumentItem doc, string? name = null)
@@ -677,9 +756,33 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         catch (Exception ex)
         {
             doc.NameDraft = doc.DisplayName;
-            ShowError("Umbenennen ging nicht: " + ex.Message);
-            EventLog.Write("error", new { where = "rename", doc.Id, ex.Message });
+            ShowError("Umbenennen fehlgeschlagen", ex);
         }
+    }
+
+    // ---- closing ----
+
+    /// <summary>Called when the window is about to close. Returns true if closing must wait for pending work.</summary>
+    public bool DeferClose()
+    {
+        if (!HasPendingWork) return false;
+        CloseWhenIdle = true;
+        EventLog.Write("app.close-deferred", new { IsScanning, BookActive, ocr = Documents.Count(d => d.Status == DocStatus.Ocr) });
+        if (BookActive && !IsScanning)
+        {
+            if (BookPageCount > 0) FinishBook();
+            else DiscardBook();
+        }
+        UpdateActivity();
+        CheckCloseWhenIdle();
+        return true;
+    }
+
+    private void CheckCloseWhenIdle()
+    {
+        if (!CloseWhenIdle) return;
+        if (BookActive && !IsScanning) { if (BookPageCount > 0) FinishBook(); else DiscardBook(); }
+        if (!HasPendingWork) QuitRequested?.Invoke();
     }
 
     private static void TryDeleteWork(DocumentItem doc)
@@ -723,11 +826,15 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                 pid = Environment.ProcessId,
                 device = _monitor.Current,
                 DeviceSummary,
+                DeviceProblem,
                 PaperInFeeder,
                 IsScanning,
-                ActivityText,
+                StatusText,
                 ActivityIsError,
                 AutoScan,
+                WaitingForPaper,
+                ShowScanButton,
+                BlankPrompt,
                 duplex = _settings.Duplex,
                 source = SourceIndex,
                 BookActive,
@@ -735,6 +842,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                 OutputFolder,
                 language = _settings.Language,
                 color = _settings.Color,
+                dpi = _settings.Dpi,
                 canScan = ScanCommand.CanExecute(null),
                 selected = Selected?.Id,
                 documents = Documents.Take(15).Select(d => d.ToJson()).ToList(),
@@ -759,11 +867,12 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                     case "simplex": Run(ScanSimplexCommand); break;
                     case "platen": Run(ScanPlatenCommand); break;
                     case "book-finish": FinishBookCommand.Execute(null); break;
+                    case "book-discard": DiscardBookCommand.Execute(null); break;
                     case "cancel": CancelCommand.Execute(null); break;
                     case "auto-on": AutoScan = true; break;
                     case "auto-off": AutoScan = false; break;
-                    case "sides-duplex": Duplex = true; break;
-                    case "sides-simplex": Duplex = false; break;
+                    case "source-duplex": SourceIndex = 0; break;
+                    case "source-simplex": SourceIndex = 1; break;
                     case "source-glass": SourceIndex = 2; break;
                     case "select":
                         Selected = Documents.FirstOrDefault(d => args.TryGetValue("id", out var sid) && d.Id.ToString() == sid) ?? Selected;
@@ -795,9 +904,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             _ = c.ExecuteAsync(null);
         }
     }
-
-    /// <summary>Asked when a glass page came out blank. Returns "rescan", "keep" or "drop".</summary>
-    public Func<int, Task<string>>? AskBlankGlassPage { get; set; }
 
     public event Action? ShowRequested;
     public event Action? QuitRequested;
