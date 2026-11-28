@@ -761,14 +761,26 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         }
     }
 
-    /// <summary>Use this date at the start of the file name; null = back to the scan date.</summary>
-    public void ChooseDate(DocumentItem doc, DateCandidate? date)
+    private static readonly System.Text.RegularExpressions.Regex GenericSuffix = new(@"^_\d{4}( \(\d+\))?$");
+
+    /// <summary>
+    /// Use this date at the start of the file name; null = back to the scan date.
+    /// Interactive (a click): the name becomes "yyyy-MM-dd " + the user's own text and is applied on Enter/leaving the box.
+    /// Automatic (after a scan): the generic name keeps its number and the file is renamed right away.
+    /// </summary>
+    public void ChooseDate(DocumentItem doc, DateCandidate? date, bool interactive = false)
     {
         var d = (date?.Date ?? doc.Created).ToString("yyyy-MM-dd");
         doc.ChosenDate = date;
-        var name = LeadingDate.IsMatch(doc.NameDraft) ? LeadingDate.Replace(doc.NameDraft, d, 1) : $"{d} {doc.NameDraft}";
-        EventLog.Write("ui", new { action = date is null ? "date-dismissed" : "date-chosen", doc.Id, date = d });
-        doc.NameDraft = name;
+        EventLog.Write("ui", new { action = date is null ? "date-dismissed" : "date-chosen", doc.Id, date = d, interactive });
+        if (interactive)
+        {
+            var rest = LeadingDate.IsMatch(doc.NameDraft) ? LeadingDate.Replace(doc.NameDraft, "", 1) : " " + doc.NameDraft;
+            if (GenericSuffix.IsMatch(rest)) rest = "";
+            doc.NameDraft = $"{d} {rest.TrimStart()}";
+            return;
+        }
+        doc.NameDraft = LeadingDate.IsMatch(doc.NameDraft) ? LeadingDate.Replace(doc.NameDraft, d, 1) : $"{d} {doc.NameDraft}";
         if (doc.Status == DocStatus.Done) RenameFile(doc);
     }
 

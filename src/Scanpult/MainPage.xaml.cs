@@ -330,7 +330,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
             frame.PointerPressed += (_, e) => e.Handled = true; // no panning on a frame
             if (!chosen)
             {
-                frame.Tapped += (_, e) => { e.Handled = true; ViewModel.ChooseDate(doc, d); };
+                frame.Tapped += (_, e) => { e.Handled = true; ViewModel.ChooseDate(doc, d, interactive: true); FocusNameEnd(); };
                 frame.PointerEntered += (_, _) => { frame.Opacity = 1; ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand); };
                 frame.PointerExited += (_, _) => { frame.Opacity = 0.75; ProtectedCursor = null; };
             }
@@ -348,7 +348,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
                 ToolTipService.SetToolTip(x, "Nicht dieses Datum (Scandatum verwenden)");
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(x, "Datum verwerfen");
                 x.PointerPressed += (_, e) => e.Handled = true;
-                x.Click += (_, _) => ViewModel.ChooseDate(doc, null);
+                x.Click += (_, _) => { ViewModel.ChooseDate(doc, null, interactive: true); FocusNameEnd(); };
                 Canvas.SetLeft(x, d.X * w + d.W * w + pad - 10);
                 Canvas.SetTop(x, d.Y * h - pad - 10);
                 DateCanvas.Children.Add(x);
@@ -545,6 +545,24 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     }
 
     private void NameBox_LostFocus(object sender, RoutedEventArgs e) => ViewModel.ApplyNameCommand.Execute(null);
+
+    /// <summary>Ctrl+S saves (applies) the typed file name.</summary>
+    private void SaveName_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        ViewModel.ApplyNameCommand.Execute(null);
+        args.Handled = true;
+    }
+
+    /// <summary>Put the cursor at the end of the name so the user can type right after the date.</summary>
+    private void FocusNameEnd()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            NameBox.Focus(FocusState.Programmatic);
+            NameBox.SelectionStart = NameBox.Text.Length;
+            NameBox.SelectionLength = 0;
+        });
+    }
 
     private void Source_Click(object sender, RoutedEventArgs e)
     {
