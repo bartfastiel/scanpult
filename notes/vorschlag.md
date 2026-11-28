@@ -9,6 +9,18 @@ Eine kleine WinUI-3-App, die zuverlässig und schnell scannt, sich bei Gerätefe
 OCR macht und Benennen und Seitenkorrektur gleich mit erledigt. Sie ist nur für Daniel privat gedacht. Daten gehen
 nicht in die Cloud.
 
+## Heute (Stand 28.11.2026)
+
+Zuerst Brother Utilities öffnen und den Drucker wählen, was nicht immer zuverlässig klappt. Dann ControlCenter4 öffnen,
+Reiter „Benutzerdefiniert 1“, dort meist **„Beidseitig DE“** (Scan to OCR, 300 dpi, leere Seiten fallen weg, Ablage im
+Scaneingang auf dem NAS mit fortlaufender Nummer). Weitere Schaltflächen sind „Text (OCR)“, „Bild“ und „Einseitig DE“.
+Im Zweifel scannt Daniel beidseitig und verlässt sich darauf, dass leere Seiten entfernt werden. Scanpult löst diesen
+Ablauf ganz ab, mit einem Programm und ohne Gerätewahl. Es muss nur für dieses eine Gerät funktionieren (MFC-J5730DW,
+Business Smart Series, Tinte LC3217 und LC3219XL).
+
+Hinweis: Claude Code darf das NAS nicht ansprechen (Hook). Getestet wird deshalb mit einem lokalen Ordner. Den
+Ablageordner trägt Daniel selbst in der App ein.
+
 ## Oberfläche (eine Seite)
 
 ```
@@ -34,6 +46,8 @@ nicht in die Cloud.
 - **Weiterarbeiten während der Verarbeitung:** Das nächste Dokument läuft schon, während du das vorige ansiehst,
   korrigierst und benennst. Ohne Namen bleibt der generische Name (`JJJJ-MM-TT_NNN.pdf`, fortlaufend, Ablageordner
   einstellbar).
+- **Leere Seiten entfernen** (Standard an): Die Rückseiten beim Beidseitig-Scan fallen weg. Weggefallene Seiten
+  zeigt die Vorschau ausgegraut an, damit du sie mit einem Klick zurückholen kannst.
 - **Seiten drehen und zuschneiden** pro Seite (Vorlagen A4, A4 quer, A5, automatische Randerkennung oder frei). Das
   geschieht auf den Rohbildern vor dem OCR, damit Textebene und Seite zusammenpassen.
 
