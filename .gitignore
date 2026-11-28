@@ -10,3 +10,4 @@ scans/
 *.pdf
 captures/
 decompiled/
+__pycache__/
