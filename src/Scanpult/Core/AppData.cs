@@ -31,7 +31,6 @@ public sealed class Settings
     public bool Duplex { get; set; } = true;
     public bool RemoveBlankPages { get; set; } = true;
     public bool Enhance { get; set; } = true;
-    public bool AutoScan { get; set; }
     /// <summary>Width of the document list in px; 0 = hidden.</summary>
     public double ListWidth { get; set; } = 260;
     public int Dpi { get; set; } = 300;

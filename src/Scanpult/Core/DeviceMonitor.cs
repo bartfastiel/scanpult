@@ -69,6 +69,11 @@ public sealed class DeviceMonitor : IDisposable
 
     public event Action<DeviceState>? Changed;
 
+    /// <summary>Auto mode: poll the small eSCL status every 0.4 s so inserted paper is seen almost instantly.</summary>
+    public bool FastPoll { get; set; }
+
+    private int _round;
+
     public DeviceState? Current => _last;
 
     public DeviceMonitor(Func<string> host) => _host = host;
@@ -89,7 +94,7 @@ public sealed class DeviceMonitor : IDisposable
             {
                 EventLog.Write("error", new { where = "device.probe", ex.Message });
             }
-            try { await Task.Delay(TimeSpan.FromSeconds(3), ct); } catch (OperationCanceledException) { }
+            try { await Task.Delay(FastPoll ? TimeSpan.FromMilliseconds(400) : TimeSpan.FromSeconds(3), ct); } catch (OperationCanceledException) { }
         }
     }
 
@@ -97,8 +102,10 @@ public sealed class DeviceMonitor : IDisposable
     {
         var usb = Task.Run(UsbPresent, ct);
         var escl = EsclStatusAsync(ct);
-        var web = await WebStatusAsync(ct);
-        if (web.ink is { Count: > 0 }) _ink = web.ink;
+        // the web page (display message, ink) is heavier: in fast mode only every ~4 s
+        var fetchWeb = !FastPoll || _round++ % 10 == 0 || _last is null;
+        var web = fetchWeb ? await WebStatusAsync(ct) : (_last!.DisplayMessage, _last.DisplaySeverity, (IReadOnlyList<InkLevel>?)null);
+        if (web.Item3 is { Count: > 0 }) _ink = web.Item3;
         var (reachable, state, adf) = await escl;
         var s = new DeviceState
         {
@@ -107,8 +114,8 @@ public sealed class DeviceMonitor : IDisposable
             ScannerState = state,
             AdfState = adf,
             Ink = _ink,
-            DisplayMessage = web.message,
-            DisplaySeverity = web.severity,
+            DisplayMessage = web.Item1,
+            DisplaySeverity = web.Item2,
         };
         var changed = _last is null || _last.UsbPresent != s.UsbPresent || _last.NetworkReachable != s.NetworkReachable
             || _last.ScannerState != s.ScannerState || _last.AdfState != s.AdfState

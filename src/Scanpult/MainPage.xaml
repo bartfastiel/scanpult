@@ -29,8 +29,8 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="140" />
-                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="230" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
@@ -87,30 +87,31 @@
                         </ToggleButton>
                     </StackPanel>
 
-                    <!--  One slot: Scannen / Abbrechen / Wartet auf Papier  -->
-                    <Grid Grid.Column="2" VerticalAlignment="Center">
-                        <Button Height="34" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Scan" Command="{x:Bind ViewModel.ScanCommand}"
-                            Style="{StaticResource AccentButtonStyle}" Visibility="{x:Bind ViewModel.ShowScanButton, Mode=OneWay}">
-                            <TextBlock Text="{x:Bind local:MainPage.ScanLabel(ViewModel.BookActive, ViewModel.BlankPrompt), Mode=OneWay}" />
-                            <Button.KeyboardAccelerators>
-                                <KeyboardAccelerator Key="S" Modifiers="Control" />
-                            </Button.KeyboardAccelerators>
-                        </Button>
-                        <StackPanel HorizontalAlignment="Center" AutomationProperties.AutomationId="WaitingForPaper" AutomationProperties.Name="Wartet auf Papier" ToolTipService.ToolTip="Wartet auf Papier" Orientation="Horizontal" Spacing="8"
-                            Visibility="{x:Bind ViewModel.WaitingForPaper, Mode=OneWay}">
-                            <PathIcon Width="16" Height="16" Data="M1,11 H15 V15 H1 Z M2,12 V14 H14 V12 Z M4,2 H10 V9 H4 Z M5,3 V8 H9 V3 Z M11.5,4 L15,7 L11.5,10 Z" Foreground="{ThemeResource OkBrush}" />
-
-                        </StackPanel>
-                        <Button Height="34" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Cancel" Command="{x:Bind ViewModel.CancelCommand}" Content="Abbrechen"
-                            Visibility="{x:Bind ViewModel.IsScanning, Mode=OneWay}" />
-                    </Grid>
+                    <!--  Two-part button: one-shot scan | auto mode (stays pressed)  -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                        <Grid Width="130">
+                            <Button Height="34" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Scan" Command="{x:Bind ViewModel.ScanCommand}"
+                                CornerRadius="6,0,0,6" Style="{StaticResource AccentButtonStyle}" Visibility="{x:Bind ViewModel.ShowScanButton, Mode=OneWay}">
+                                <TextBlock Text="{x:Bind local:MainPage.ScanLabel(ViewModel.BookActive, ViewModel.BlankPrompt), Mode=OneWay}" />
+                                <Button.KeyboardAccelerators>
+                                    <KeyboardAccelerator Key="S" Modifiers="Control" />
+                                </Button.KeyboardAccelerators>
+                            </Button>
+                            <Button Height="34" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Cancel" Command="{x:Bind ViewModel.CancelCommand}" Content="Abbrechen"
+                                CornerRadius="6,0,0,6" Visibility="{x:Bind ViewModel.IsScanning, Mode=OneWay}" />
+                        </Grid>
+                        <ToggleButton Height="34" Padding="10,0" AutomationProperties.AutomationId="AutoScan" AutomationProperties.Name="Automatisch scannen beim Einlegen"
+                            CornerRadius="0,6,6,0" IsChecked="{x:Bind ViewModel.AutoScan, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanToggleAuto, Mode=OneWay}"
+                            ToolTipService.ToolTip="Scannt bei jedem Einlegen">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Width="16" Height="16" Data="M1,11 H15 V15 H1 Z M2,12 V14 H14 V12 Z M4,2 H10 V9 H4 Z M5,3 V8 H9 V3 Z M11.5,4 L15,7 L11.5,10 Z" />
+                                <TextBlock Text="Automatisch" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
 
                     <!--  One slot (fixed width): auto mode (feeder) | finish/discard (glass) | blank-page question  -->
                     <Grid Grid.Column="3" VerticalAlignment="Center">
-                        <ToggleSwitch MinWidth="0" AutomationProperties.AutomationId="AutoScan" IsOn="{x:Bind ViewModel.AutoScan, Mode=TwoWay}"
-                            OffContent="Scannt auf Knopfdruck" OnContent="Scannt beim Einlegen"
-                            IsEnabled="{x:Bind local:MainPage.Not(ViewModel.IsGlass), Mode=OneWay}"
-                            Opacity="{x:Bind local:MainPage.ZeroIf(ViewModel.IsGlass), Mode=OneWay}" />
                         <StackPanel Orientation="Horizontal" Spacing="6" Visibility="{x:Bind local:MainPage.ShowBook(ViewModel.BookActive, ViewModel.BlankPrompt), Mode=OneWay}">
                             <Button Height="34" AutomationProperties.AutomationId="FinishBook" Command="{x:Bind ViewModel.FinishBookCommand}" Content="Fertigstellen" />
                             <Button Width="34" Height="34" Padding="0" AutomationProperties.AutomationId="DiscardBook" AutomationProperties.Name="Verwerfen"

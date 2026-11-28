@@ -134,7 +134,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(FinishBookCommand), nameof(ScanCommand), nameof(ScanDuplexCommand), nameof(ScanSimplexCommand), nameof(CancelCommand), nameof(DiscardBookCommand))]
-    [NotifyPropertyChangedFor(nameof(CanChangeSource))]
+    [NotifyPropertyChangedFor(nameof(CanChangeSource), nameof(CanToggleAuto))]
     public partial bool BookActive { get; set; }
 
     [ObservableProperty]
@@ -145,26 +145,29 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     public bool CanChangeSource => !IsScanning && !BookActive;
 
     // ---- auto mode ----
-    /// <summary>Preference: scan as soon as paper is in the feeder (persisted; inactive on the glass).</summary>
+    /// <summary>
+    /// Scan as soon as paper is in the feeder. Never persisted: off at start and after every source switch, so nothing
+    /// starts scanning without a fresh user action.
+    /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowScanButton), nameof(WaitingForPaper))]
     public partial bool AutoScan { get; set; }
 
     partial void OnAutoScanChanged(bool value)
     {
-        if (_settings.AutoScan != value)
-        {
-            _settings.AutoScan = value;
-            _settings.Save();
-            EventLog.Write("ui", new { setting = "autoScan", value });
-        }
+        EventLog.Write("ui", new { setting = "autoScan", value });
+        _monitor.FastPoll = value;
+        if (!value) { _autoGeneration++; _autoPending = false; }
+        UpdateActivity();
         if (value && PaperInFeeder && !IsScanning) ScheduleAutoScan();
     }
+
+    public bool CanToggleAuto => !_glass && !BookActive;
 
     private bool AutoActive => AutoScan && !_glass;
 
     /// <summary>The scan button is shown unless auto mode is idle and doing the job (or about to).</summary>
-    public bool ShowScanButton => !IsScanning && !WaitingForPaper && !_autoPending;
+    public bool ShowScanButton => !IsScanning;
 
     /// <summary>Auto mode is on, the printer is fine and the feeder is empty.</summary>
     public bool WaitingForPaper => !IsScanning && AutoActive && NetworkReachable && !DeviceProblem && !PaperInFeeder;
@@ -178,16 +181,18 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         set
         {
             if (value == SourceIndex || !CanChangeSource) return;
+            AutoScan = false;
             _glass = value == 2;
             if (value < 2) _settings.Duplex = value == 0;
             _settings.Save();
             EventLog.Write("ui", new { setting = "source", value = value switch { 0 => "duplex", 1 => "simplex", _ => "glass" } });
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsGlass));
+            OnPropertyChanged(nameof(CanToggleAuto));
             OnPropertyChanged(nameof(ShowScanButton));
             OnPropertyChanged(nameof(WaitingForPaper));
             ScanCommand.NotifyCanExecuteChanged();
-            if (!_glass && AutoScan && PaperInFeeder) ScheduleAutoScan();
+            UpdateActivity();
         }
     }
 
@@ -327,7 +332,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         _ui = ui;
         Directory.CreateDirectory(AppPaths.WorkDir);
         CleanOldWork();
-        AutoScan = _settings.AutoScan;
         _monitor = new DeviceMonitor(() => _settings.PrinterHost);
         _monitor.Changed += s => _ui(() => ApplyDevice(s));
         _monitor.Start();
@@ -362,8 +366,8 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         OnPropertyChanged(nameof(ShowScanButton));
         ActivityBusy = true;
         ActivityText = "Scannt gleich …";
-        // a moment to straighten the stack
-        _ = Task.Delay(TimeSpan.FromSeconds(2.5)).ContinueWith(_ => _ui(() =>
+        // a short moment for the feeder to settle
+        _ = Task.Delay(TimeSpan.FromSeconds(0.5)).ContinueWith(_ => _ui(() =>
         {
             if (generation != _autoGeneration) return;
             _autoPending = false;
@@ -417,7 +421,11 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     /// <summary>Scan with the selected source; on the glass every press adds one page to the open document.</summary>
     [RelayCommand(CanExecute = nameof(CanScanSelected))]
-    private Task Scan() => BlankPrompt ? RescanBlank() : _glass ? StartScanAsync(ScanMode.Platen) : StartScanAsync(Duplex ? ScanMode.Duplex : ScanMode.Simplex);
+    private Task Scan()
+    {
+        if (AutoScan) AutoScan = false; // a single scan ends auto mode
+        return BlankPrompt ? RescanBlank() : _glass ? StartScanAsync(ScanMode.Platen) : StartScanAsync(Duplex ? ScanMode.Duplex : ScanMode.Simplex);
+    }
 
     [RelayCommand(CanExecute = nameof(CanScanFeeder))]
     private Task ScanDuplex() => StartScanAsync(ScanMode.Duplex);
@@ -730,6 +738,8 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             text = $"Texterkennung {Math.Min(ocr[0].Recognized + 1, Math.Max(1, ocr[0].Content))} von {Math.Max(1, ocr[0].Content)}";
         else if (CloseWhenIdle)
             text = "Schließt gleich …";
+        else if (WaitingForPaper)
+            (text, busy) = ("Wartet auf Papier", false);
         else
             (text, busy) = ("", false);
 
