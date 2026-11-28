@@ -214,8 +214,35 @@ def words(pdf_path):
     return 0
 
 
+def edit(pdf_path, ops_json):
+    """Rewrite a PDF with a new page list: [{"page": 0, "rotate": 90}, ...]; pages not listed are removed.
+
+    The text layer stays (pages are copied, rotation is a page attribute). Writes to a temp file, then replaces.
+    """
+    import io
+    from pypdf import PdfReader, PdfWriter
+    ops = json.loads(ops_json)
+    data = Path(pdf_path).read_bytes()
+    reader = PdfReader(io.BytesIO(data))
+    writer = PdfWriter()
+    for op in ops:
+        page = reader.pages[int(op["page"])]
+        rot = int(op.get("rotate", 0)) % 360
+        if rot:
+            page.rotate(rot)
+        writer.add_page(page)
+    tmp = Path(pdf_path).with_suffix(".edit.part")
+    with open(tmp, "wb") as fh:
+        writer.write(fh)
+    os.replace(tmp, pdf_path)
+    emit(event="done", path=str(pdf_path), pages=len(ops))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--edit", help="PDF to rewrite with --ops")
+    ap.add_argument("--ops", help="JSON page list for --edit")
     ap.add_argument("--serve", action="store_true")
     ap.add_argument("--words", help="print recognized words with positions of this PDF")
     ap.add_argument("--out")
@@ -228,6 +255,8 @@ def main():
     OPTIONS["enhance"] = not a.no_enhance
     if a.words:
         return words(a.words)
+    if a.edit:
+        return edit(a.edit, a.ops)
     if a.serve:
         return serve(a.lang)
     return batch(a.out, a.lang, a.images)

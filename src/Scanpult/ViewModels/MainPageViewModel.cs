@@ -45,6 +45,9 @@ public partial class DocumentItem : ObservableObject
 
     internal List<List<OcrWord>>? Words { get; set; }
 
+    /// <summary>Bumped when the PDF was rewritten (pages rotated, removed, reordered).</summary>
+    [ObservableProperty] public partial int Revision { get; set; }
+
     internal OcrSession? Ocr { get; set; }
 
     public int Scanned => Pages.Count;
@@ -511,6 +514,47 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         catch (Exception ex)
         {
             ShowError("Ablage nicht erreichbar", ex);
+        }
+    }
+
+    // ---- delete document, edit pages ----
+
+    /// <summary>Moves the document to the Windows recycle bin.</summary>
+    public void DeleteDocument(DocumentItem doc)
+    {
+        if (doc.IsBusy) return;
+        try
+        {
+            if (doc.FilePath is { } path && File.Exists(path)) FileOps.MoveToRecycleBin(path);
+            EventLog.Write("doc.deleted", new { doc.Id, doc.FilePath });
+            var index = Documents.IndexOf(doc);
+            Documents.Remove(doc);
+            Selected = Documents.Count == 0 ? null : Documents[Math.Min(index, Documents.Count - 1)];
+        }
+        catch (Exception ex)
+        {
+            ShowError("Löschen fehlgeschlagen", ex);
+        }
+    }
+
+    /// <summary>Rewrites the PDF with the given page list (original page index, rotation); the text layer stays.</summary>
+    public async Task EditPagesAsync(DocumentItem doc, List<(int page, int rotate)> ops)
+    {
+        if (doc.Status != DocStatus.Done || doc.FilePath is not { } path) return;
+        EventLog.Write("doc.edit", new { doc.Id, ops = ops.Select(o => $"{o.page}:{o.rotate}") });
+        try
+        {
+            await FileOps.EditPdfAsync(_settings, path, ops);
+            doc.Dates = null;
+            doc.Words = null;
+            doc.ChosenDate = null;
+            doc.Revision++;
+            _ = AnalyzeAsync(doc, applyBest: false);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Seiten ändern fehlgeschlagen", ex);
+            doc.Revision++;
         }
     }
 

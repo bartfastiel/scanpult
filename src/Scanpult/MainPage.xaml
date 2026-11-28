@@ -234,13 +234,17 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Grid Padding="14,0,4,0">
-                    <TextBlock Margin="0,0,36,0" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind ViewModel.OutputFolderName, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Margin="0,0,72,0" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind ViewModel.OutputFolderName, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="DeleteDocButton" Margin="0,0,36,0" Height="30" MinWidth="30" Padding="6,0" HorizontalAlignment="Right" AutomationProperties.AutomationId="DeleteDocument" AutomationProperties.Name="Dokument löschen"
+                        Click="DeleteDoc_Click" IsEnabled="{x:Bind local:MainPage.CanDelete(ViewModel.Selected, ViewModel.Selected.IsBusy), Mode=OneWay}" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="In den Papierkorb (Entf)">
+                        <FontIcon x:Name="DeleteDocIcon" FontSize="14" Glyph="&#xE74D;" />
+                    </Button>
                     <Button HorizontalAlignment="Right" AutomationProperties.AutomationId="OpenFolder" AutomationProperties.Name="Ordner öffnen" Command="{x:Bind ViewModel.OpenFolderCommand}"
                         Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Ordner öffnen">
                         <FontIcon FontSize="14" Glyph="&#xE838;" />
                     </Button>
                 </Grid>
-                <ListView Grid.Row="1" AutomationProperties.AutomationId="Documents" ItemsSource="{x:Bind ViewModel.Documents, Mode=OneWay}"
+                <ListView x:Name="DocList" Grid.Row="1" KeyDown="DocList_KeyDown" AutomationProperties.AutomationId="Documents" ItemsSource="{x:Bind ViewModel.Documents, Mode=OneWay}"
                     SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}" SelectionMode="Single">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="vm:DocumentItem">
@@ -302,8 +306,9 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <ListView x:Name="Thumbs" Padding="0" AutomationProperties.AutomationId="Pages" ItemsSource="{x:Bind PageViews, Mode=OneTime}"
+                    <ListView x:Name="Thumbs" Padding="0" AllowDrop="True" CanDragItems="True" CanReorderItems="True" DragItemsCompleted="Thumbs_DragItemsCompleted" AutomationProperties.AutomationId="Pages" ItemsSource="{x:Bind PageViews, Mode=OneTime}"
                         SelectionChanged="Thumbs_SelectionChanged" SelectionMode="Single">
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="local:PageView">
@@ -329,6 +334,22 @@
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="PageDown" />
                             </Button.KeyboardAccelerators>
+                        </Button>
+                    </StackPanel>
+                    <!--  page tools: rotate left/right, delete (two-step)  -->
+                    <StackPanel x:Name="PageTools" Grid.Row="2" Margin="0,0,0,8" HorizontalAlignment="Center" Orientation="Horizontal">
+                        <Button Width="26" Height="26" Padding="0" AutomationProperties.AutomationId="RotateLeft" AutomationProperties.Name="Seite nach links drehen" Click="RotateLeft_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Nach links drehen">
+                            <FontIcon FontSize="12" Glyph="&#xE7AD;" />
+                        </Button>
+                        <Button Width="26" Height="26" Padding="0" AutomationProperties.AutomationId="RotateRight" AutomationProperties.Name="Seite nach rechts drehen" Click="RotateRight_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Nach rechts drehen">
+                            <FontIcon FontSize="12" Glyph="&#xE7AD;" RenderTransformOrigin="0.5,0.5">
+                                <FontIcon.RenderTransform>
+                                    <ScaleTransform ScaleX="-1" />
+                                </FontIcon.RenderTransform>
+                            </FontIcon>
+                        </Button>
+                        <Button x:Name="DeletePageButton" Width="26" Height="26" Padding="0" AutomationProperties.AutomationId="DeletePage" AutomationProperties.Name="Seite löschen" Click="DeletePage_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Seite löschen">
+                            <FontIcon x:Name="DeletePageIcon" FontSize="12" Glyph="&#xE74D;" />
                         </Button>
                     </StackPanel>
                 </Grid>

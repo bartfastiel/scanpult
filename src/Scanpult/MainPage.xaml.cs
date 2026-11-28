@@ -127,6 +127,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     private void OnDocChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(DocumentItem.Dates) or nameof(DocumentItem.ChosenDate)) { LayoutDates(); return; }
+        if (e.PropertyName is nameof(DocumentItem.Revision)) { _pdfPath = null; Reload(keepPage: true); return; }
         // after OCR the page images are swapped for the PDF pages; the current page stays
         if (e.PropertyName is nameof(DocumentItem.FilePath) || (e.PropertyName is nameof(DocumentItem.Status) && _doc?.Status == DocStatus.Done))
             Reload(keepPage: true);
@@ -172,8 +173,11 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
             {
                 if (_pdfPath != path)
                 {
-                    var file = await StorageFile.GetFileFromPathAsync(path);
-                    _pdf = await PdfDocument.LoadFromFileAsync(file);
+                    var bytes = await File.ReadAllBytesAsync(path);
+                    var mem = new InMemoryRandomAccessStream();
+                    await mem.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(bytes));
+                    mem.Seek(0);
+                    _pdf = await PdfDocument.LoadFromStreamAsync(mem);
                     _pdfPath = path;
                 }
                 if (generation != _generation || _pdf is null) return;
@@ -528,6 +532,103 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         SplitterGrip.Opacity = 0.35;
     }
 
+    // ---- delete document (two-step) ----
+
+    private DocumentItem? _deleteArmed;
+    private int _deleteGeneration;
+
+    private void DeleteDoc_Click(object sender, RoutedEventArgs e) => DeleteSelected();
+
+    private void DocList_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Delete || (e.Key == Windows.System.VirtualKey.Enter && _deleteArmed is not null))
+        {
+            DeleteSelected();
+            e.Handled = true;
+        }
+        else if (e.Key == Windows.System.VirtualKey.Escape) DisarmDelete();
+    }
+
+    private void DeleteSelected()
+    {
+        var doc = ViewModel.Selected;
+        if (doc is null || doc.IsBusy) return;
+        if (_deleteArmed == doc)
+        {
+            DisarmDelete();
+            ViewModel.DeleteDocument(doc);
+            return;
+        }
+        // first press arms: the button turns into a red "Löschen?"
+        _deleteArmed = doc;
+        DeleteDocButton.Content = new TextBlock { Text = "Löschen?", Foreground = Res("ProblemBrush") };
+        var generation = ++_deleteGeneration;
+        _ = Task.Delay(4000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { if (generation == _deleteGeneration) DisarmDelete(); }));
+    }
+
+    private void DisarmDelete()
+    {
+        _deleteArmed = null;
+        _deleteGeneration++;
+        DeleteDocButton.Content = new FontIcon { FontSize = 14, Glyph = "\uE74D" };
+    }
+
+    // ---- page tools ----
+
+    private int _pageDeleteArmed = -1;
+    private int _pageDeleteGeneration;
+
+    private bool CanEditPages => _doc is { Status: DocStatus.Done } && _pdf is not null && PageViews.Count > 0;
+
+    private List<(int page, int rotate)> CurrentOrder() => PageViews.Select(v => ((int)v.PdfPage, 0)).ToList();
+
+    private void RotateLeft_Click(object sender, RoutedEventArgs e) => RotateCurrent(-90);
+
+    private void RotateRight_Click(object sender, RoutedEventArgs e) => RotateCurrent(90);
+
+    private void RotateCurrent(int degrees)
+    {
+        if (!CanEditPages || _current < 0) return;
+        var ops = CurrentOrder();
+        ops[_current] = (ops[_current].page, degrees);
+        _ = ViewModel.EditPagesAsync(_doc!, ops);
+    }
+
+    private void DeletePage_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditPages || _current < 0) return;
+        if (PageViews.Count == 1) return; // a document keeps at least one page; delete the document instead
+        if (_pageDeleteArmed != _current)
+        {
+            _pageDeleteArmed = _current;
+            DeletePageIcon.Foreground = Res("ProblemBrush");
+            ToolTipService.SetToolTip(DeletePageButton, "Nochmal klicken: Seite löschen");
+            var generation = ++_pageDeleteGeneration;
+            _ = Task.Delay(4000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { if (generation == _pageDeleteGeneration) DisarmPageDelete(); }));
+            return;
+        }
+        var ops = CurrentOrder();
+        ops.RemoveAt(_current);
+        DisarmPageDelete();
+        _ = ViewModel.EditPagesAsync(_doc!, ops);
+    }
+
+    private void DisarmPageDelete()
+    {
+        _pageDeleteArmed = -1;
+        _pageDeleteGeneration++;
+        DeletePageIcon.ClearValue(FontIcon.ForegroundProperty);
+        ToolTipService.SetToolTip(DeletePageButton, "Seite löschen");
+    }
+
+    private void Thumbs_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        if (!CanEditPages) return;
+        var ops = CurrentOrder();
+        if (ops.Select(o => o.page).SequenceEqual(Enumerable.Range(0, ops.Count))) return; // unchanged
+        _ = ViewModel.EditPagesAsync(_doc!, ops);
+    }
+
     // ---- name, source, folder, book ----
 
     private void NameBox_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -596,6 +697,8 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     public static bool Not(bool v) => !v;
 
     public static bool NotNull(object? o) => o is not null;
+
+    public static bool CanDelete(object? selected, bool busy) => selected is not null && !busy;
 
     public static double ZeroIf(bool v) => v ? 0 : 1;
 
