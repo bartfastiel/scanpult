@@ -1,7 +1,8 @@
-# Print page images (one PNG per page) as a single job: duplex long edge, monochrome, A4.
-# Job-only settings; the queue defaults stay untouched.
+# Prints the synthetic test pages (testpages\page_*.png) as one job: duplex long edge, monochrome, A4.
+# Sheet 1 = pages 1+2, sheet 2 = page 3 (upside down) with an empty back. Job-only settings; queue defaults stay.
+#   .\tools\print-testpages.ps1 [-Printer <name>] [-Simplex]
 param(
-    [Parameter(Mandatory)][string[]]$Pages,
+    [string[]]$Pages = @(1..3 | ForEach-Object { Join-Path $PSScriptRoot "..\testpages\page_$_.png" }),
     [string]$Printer = (Get-CimInstance Win32_Printer | Where-Object Default | Select-Object -First 1).Name,
     [switch]$Simplex
 )

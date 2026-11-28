@@ -1,0 +1,29 @@
+=== page 1
+Scanpult OCR-Test, Seite 1 von 3 (Deutsch)
+Sehr geehrter Herr Mustermann,
+anbei erhalten Sie die Rechnung Nr. 2026-1142 vom 28.11.2026 über 1.234,56 € (brutto).
+Bitte überweisen Sie den Betrag bis zum 15. Dezember 2026 auf das unten genannte Konto.
+Umlaute und Sonderzeichen: Ärger, Öl, Übung, Größe, Maß, Straße, äöüß ÄÖÜ § % & @ #
+Serifenschrift 10 pt: Die Kündigungsfrist beträgt drei Monate zum Quartalsende.
+Zwischen Vermieter und Mieter wird folgender Nachtrag zum Mietvertrag geschlossen.
+Kleingedrucktes 8 pt: Es gelten die Allgemeinen Geschäftsbedingungen in der Fassung vom 01.01.2026.
+Sehr klein 6,5 pt: Diese Zeile prüft, ob auch Fußnoten noch sicher erkannt werden.
+Pos. Bezeichnung Menge Betrag
+1 Wartung Heizungsanlage 2 240,00 €
+2 Ersatzteil Ventil DN 15 1 37,90 €
+3 Anfahrtspauschale 1 45,00 €
+IBAN DE12 3456 7890 1234 5678 90   BIC TESTDEFFXXX
+Verwechslungsgefahr: 0O 1lI| 5S 8B rn m cl d vv w 2Z 6b
+=== page 2
+Scanpult OCR test, page 2 of 3 (English)
+Dear Mr Smith,
+thank you for your order of 28 November 2026. Your parcel will ship within 3-5 business days.
+Order number: A-77310-QX, total amount: EUR 89.95 including VAT.
+Please contact support@example.com or visit https://www.example.com/help for questions.
+Serif 10 pt: The quick brown fox jumps over the lazy dog. 1234567890
+Mixed language: Die Lieferung erfolgt per Paketdienst, tracking ID 00340434161094000000.
+Small print 8 pt: Returns are accepted within 30 days of delivery in original packaging.
+=== page 3
+Scanpult OCR-Test, Seite 3 von 3 (auf dem Kopf)
+Diese Seite wurde absichtlich um 180 Grad gedreht gedruckt.
+Die Rückseite dieses Blattes ist leer und soll automatisch entfernt werden.

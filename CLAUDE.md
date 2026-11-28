@@ -9,7 +9,7 @@ for features, build and layout; `notes/` for measurements and design decisions.
   wait.
 - **Credentials** (accounts, API keys, cookies, device admin passwords) never enter the conversation or the repo.
 - **Privacy.** Scanned documents never leave the PC; screenshots for UI checks are cropped so that no real document
-  or file name is visible. Test with the synthetic test pages (`prototype/make_testpages.py`).
+  or file name is visible. Test with the synthetic test pages (`testpages/`).
 - **No personal data in the repo:** no names, addresses, IPs, paths with user names, no vendor or brand names that
   are not needed.
 - Answers and docs in German, code and logs in English.

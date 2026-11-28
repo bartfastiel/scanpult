@@ -984,8 +984,8 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         ActivityText = lang is null ? "Entfernt den Text …" : "Erkennt den Text neu …";
         try
         {
-            if (lang is null) await FileOps.RunPipelineAsync(_settings, TimeSpan.FromMinutes(2), "--strip", path);
-            else await FileOps.RunPipelineAsync(_settings, TimeSpan.FromMinutes(10), "--reocr", path, "--lang", lang);
+            if (lang is null) await Task.Run(() => PdfTools.StripTextAsync(path));
+            else await Task.Run(() => PdfTools.ReocrAsync(path, lang));
             doc.Dates = null;
             doc.Words = null;
             doc.ChosenDate = null;

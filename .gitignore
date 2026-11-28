@@ -8,6 +8,7 @@ obj/
 .vs/
 scans/
 *.pdf
+!testpages/*.pdf
 captures/
 decompiled/
 __pycache__/

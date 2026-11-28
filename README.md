@@ -25,19 +25,22 @@ sind aber nicht getestet.
 
 ## Download und Einrichtung
 
-Unter *Releases* liegt eine portable ZIP für Windows 11 (x64) mit allem, was nötig ist (Python, OCRmyPDF, Tesseract,
-Sprachmodelle). Entpacken, `Einrichten.ps1` ausführen oder `Scanpult.exe` starten. Siehe `tools/LIESMICH.txt`.
+Unter *Releases* liegt eine portable ZIP für Windows 11 (x64) mit allem, was nötig ist (Texterkennung
+Tesseract, Sprachmodelle). Entpacken, `Einrichten.ps1` ausführen oder `Scanpult.exe` starten. Siehe `tools/LIESMICH.txt`.
 
 ## Selbst bauen
 
 ```powershell
-.\tools\make-runtime.ps1      # portable Laufzeit: eingebettetes Python + OCRmyPDF, Tesseract, Sprachmodelle
+.\tools\make-runtime.ps1      # portable Laufzeit: Tesseract und Sprachmodelle
 .\publish.ps1 -Zip            # App bauen, Laufzeit beilegen, dist\Scanpult-<version>-win-x64.zip
 .\publish.ps1 -Install        # nach %LOCALAPPDATA%\Programs\Scanpult installieren (aktualisiert eine laufende App)
 ```
 
-Voraussetzungen zum Bauen: .NET 10 SDK, Python 3.13, Tesseract 5 (für `make-runtime.ps1`), Modelle `deu`, `eng`,
-`osd` aus `tessdata_best` unter `%LOCALAPPDATA%\Scanpult\tessdata`.
+Voraussetzungen zum Bauen: .NET 10 SDK, Tesseract 5 (für `make-runtime.ps1`), Modelle `deu`, `eng`, `osd` aus
+`tessdata_best` unter `%LOCALAPPDATA%\Scanpult\tessdata`.
+
+Texterkennung messen: Testseiten drucken (`.\tools\print-testpages.ps1`), scannen, dann
+`dotnet run -c Release --project tools\OcrCheck -- testpages\scanpult-testseiten.truth.txt <Seitenbilder>`.
 
 ## Fernsteuerung und Protokoll (nur lokal)
 
@@ -50,11 +53,10 @@ Voraussetzungen zum Bauen: .NET 10 SDK, Python 3.13, Tesseract 5 (für `make-run
 
 | Pfad | Inhalt |
 |---|---|
-| `src/Scanpult/Core/` | Gerätestatus, Scannen (NAPS2/eSCL), OCR-Pipeline, Datumserkennung, Benennung, Fernsteuerung |
+| `src/Scanpult/Core/` | Gerätestatus, Scannen (NAPS2/eSCL), Texterkennung (Tesseract), Bildverbesserung, PDF, Datum, Benennung, Fernsteuerung |
 | `src/Scanpult/ViewModels/` | Ablauf: Warteschlange, Benennen, Glas-Modus, Automatik |
-| `prototype/pipeline.py` | Leerseiten, Bildverbesserung, OCRmyPDF, PDF bearbeiten (wird mit der App ausgeliefert) |
-| `prototype/` | Messwerkzeuge: Testvorlage mit Grundwahrheit, Druck, eSCL-Experiment, OCR-Auswertung |
-| `tools/` | Laufzeit bauen, Logo, Einrichtung, Fernsteuerung |
+| `testpages/` | synthetische Testvorlage mit Grundwahrheit (PDF und Druckbilder) |
+| `tools/` | Laufzeit bauen, Einrichtung, Fernsteuerung, Testseiten drucken, OCR messen (`OcrCheck`) |
 | `notes/` | Messergebnisse und Entwurf |
 
 ## Lizenz

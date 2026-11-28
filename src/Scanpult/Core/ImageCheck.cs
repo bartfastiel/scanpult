@@ -4,7 +4,7 @@ using System.Drawing.Imaging;
 
 namespace Scanpult.Core;
 
-/// <summary>Same blank-page rule as pipeline.py: share of pixels darker than 160, margins ignored, below 0.05 %.</summary>
+/// <summary>Blank-page rule: share of pixels darker than 160, margins ignored, below 0.05 %.</summary>
 public static class ImageCheck
 {
     public static bool IsBlank(string path) => InkFraction(path) < 0.0005;

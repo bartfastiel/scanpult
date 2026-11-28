@@ -20,10 +20,10 @@ dotnet publish $project -c Release -r "win-$Arch" -p:Platform=$Arch -p:WindowsPa
     -p:WindowsAppSDKSelfContained=true -p:SelfContained=true -p:PublishAot=false -p:PublishTrimmed=false `
     -p:CopyOutputSymbolsToPublishDirectory=false -o $output
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)." }
-# Portable: bundle the runtime (Python + OCR packages, Tesseract, language models) when it has been built
-# with tools\make-runtime.ps1; plus the setup helper and the readme.
+# Portable: bundle the runtime (Tesseract, language models) when it has been built with tools\make-runtime.ps1;
+# plus the setup helper and the readme.
 $runtime = Join-Path $PSScriptRoot 'dist\runtime'
-if (Test-Path (Join-Path $runtime 'python\python.exe')) {
+if (Test-Path (Join-Path $runtime 'tesseract\tesseract.exe')) {
     Copy-Item $runtime (Join-Path $output 'runtime') -Recurse
     Copy-Item (Join-Path $PSScriptRoot 'tools\Einrichten.ps1'), (Join-Path $PSScriptRoot 'tools\LIESMICH.txt') $output
     Copy-Item (Join-Path $PSScriptRoot 'LICENSE'), (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.md') $output

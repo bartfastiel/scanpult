@@ -1,7 +1,7 @@
 # Messergebnisse aus dem Prototyp
 
 Gemessen mit einem A3-Tintenstrahl-Multifunktionsgerät im Heimnetz und einer eigens gedruckten Testvorlage
-(`prototype/make_testpages.py`, mit Grundwahrheit für die OCR-Auswertung).
+(`testpages/`, mit Grundwahrheit für die OCR-Auswertung; messen mit `tools/OcrCheck`).
 
 ## eSCL
 
@@ -22,14 +22,17 @@ Eine feste Schwelle funktioniert: Anteil der Pixel mit Grauwert unter 160, ohne 
 Textseiten lagen bei 0,36–0,82 %, leere Rückseiten mit Durchscheinen bei 0,000 %. Eine Grenze von 0,05 % trennt beides
 sicher. Autokontrast vorher würde das Durchscheinen zu „Text“ machen.
 
-## Texterkennung (OCRmyPDF, Tesseract 5.5, tessdata_best deu+eng)
+## Texterkennung (Tesseract 5.5, tessdata_best deu+eng)
 
-| Seite | Inhalt | ohne Bildverbesserung | mit Bildverbesserung |
+| Seite | Inhalt | Prototyp (OCRmyPDF) ohne / mit Bildverbesserung | Scanpult (.NET, mit Bildverbesserung) |
 |---|---|---|---|
-| 1 | Deutsch, 6,5–16 pt, Tabelle, IBAN, Verwechsler | 99,12 % | 99,34 % |
-| 2 | Englisch, gemischt | 99,82 % | 100 % |
-| 3 | Deutsch, auf dem Kopf gedruckt (automatisch gedreht) | 99,45 % | 100 % |
+| 1 | Deutsch, 6,5–16 pt, Tabelle, IBAN, Verwechsler | 99,12 % / 99,34 % | 99,34 % |
+| 2 | Englisch, gemischt | 99,82 % / 100 % | 100 % |
+| 3 | Deutsch, auf dem Kopf gedruckt (automatisch gedreht) | 99,45 % / 100 % | 99,45 % (ein Punkt als Komma) |
+
+Ohne Geraderichten lag Seite 1 bei 98,74 %; die Blätter waren um 0,5–0,8° schief eingezogen. Scanpult richtet sie
+über das Projektionsprofil der Zeilen gerade.
 
 Zeichen richtig, gemessen gegen die Grundwahrheit. Ein Tesseract-Prozess je Seite mit `OMP_THREAD_LIMIT=1` ist deutlich
 schneller als mehrere Threads pro Prozess (3 Seiten: 6 s statt 18 s); die Seiten werden schon während des Scans
-erkannt.
+erkannt. Ohne OCRmyPDF dauern 3 Seiten etwa 4 s.

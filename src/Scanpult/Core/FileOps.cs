@@ -1,6 +1,4 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 
 namespace Scanpult.Core;
 
@@ -39,50 +37,7 @@ public static class FileOps
             throw new IOException($"Papierkorb: Fehler {rc}");
     }
 
-    /// <summary>Runs pipeline.py with the given arguments; throws with stderr on failure.</summary>
-    public static async Task RunPipelineAsync(Settings settings, TimeSpan timeout, params string[] args)
-    {
-        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        AppPaths.AddRuntimeEnv(psi);
-        psi.ArgumentList.Add(AppPaths.PipelineScript);
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        using var cts = new CancellationTokenSource(timeout);
-        var outTask = p.StandardOutput.ReadToEndAsync(cts.Token);
-        var err = await p.StandardError.ReadToEndAsync(cts.Token);
-        await p.WaitForExitAsync(cts.Token);
-        var output = await outTask;
-        if (p.ExitCode != 0) throw new InvalidOperationException((err + output) is { Length: > 300 } e ? e[^300..] : err + output);
-    }
-
     /// <summary>Rewrites the PDF with a new page list (order, rotation; missing pages are removed). Text layer stays.</summary>
-    public static async Task EditPdfAsync(Settings settings, string pdf, IEnumerable<(int page, int rotate)> ops)
-    {
-        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        AppPaths.AddRuntimeEnv(psi);
-        psi.ArgumentList.Add(AppPaths.PipelineScript);
-        psi.ArgumentList.Add("--edit");
-        psi.ArgumentList.Add(pdf);
-        psi.ArgumentList.Add("--ops");
-        psi.ArgumentList.Add(JsonSerializer.Serialize(ops.Select(o => new { page = o.page, rotate = o.rotate })));
-        using var p = Process.Start(psi)!;
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var err = await p.StandardError.ReadToEndAsync(cts.Token);
-        await p.WaitForExitAsync(cts.Token);
-        if (p.ExitCode != 0) throw new InvalidOperationException(err.Length > 300 ? err[^300..] : err);
-    }
+    public static Task EditPdfAsync(Settings settings, string pdf, IEnumerable<(int page, int rotate)> ops) =>
+        Task.Run(() => PdfTools.Edit(pdf, ops.ToList()));
 }

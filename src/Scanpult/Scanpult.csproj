@@ -17,7 +17,11 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Scanpult</AssemblyName>
     <SatelliteResourceLanguages>de;en</SatelliteResourceLanguages>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
+    <!-- Release builds carry no local paths (user name, folders): no PDB reference, neutral source paths. -->
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/src/Scanpult</PathMap>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,8 +38,6 @@
   <ItemGroup>
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- OCR pipeline (Python: blank pages, img2pdf, ocrmypdf); runs next to the exe. -->
-    <Content Include="..\..\prototype\pipeline.py" Link="pipeline.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
 
@@ -68,6 +70,10 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.8.0" />
     <PackageReference Include="NAPS2.Images.Gdi" Version="1.6.1" />
     <PackageReference Include="NAPS2.Sdk" Version="1.6.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <!-- PDFsharp 6.2.4 is the last MIT version; 6.5+ is AGPL-3.0 with a license check. Do not update. -->
+    <PackageReference Include="PDFsharp" Version="[6.2.4]" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
   </ItemGroup>
 
   <!--

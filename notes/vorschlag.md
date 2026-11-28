@@ -23,14 +23,17 @@ Software (zwei Programme, eigene Schaltflächen, Hänger bei Papierstau, die nur
 | App | WinUI 3, .NET 10, CommunityToolkit.Mvvm | nativ, schnell, eine Datei zum Starten |
 | Scannen | NAPS2.Sdk mit eSCL | HTTP statt exklusiver USB-Treiber; ausgereift; Zeitlimits und Abbruch |
 | Gerätestatus | eSCL ScannerStatus, Statusseite des Geräts | Papier im Einzug, Stau, Deckel, Tinte |
-| Texterkennung | OCRmyPDF + Tesseract (tessdata_best) | lokal, kostenlos, sehr gut bei gedrucktem Text |
-| PDF bearbeiten | pikepdf, pdfminer.six | kommen mit OCRmyPDF, keine weiteren Abhängigkeiten |
-| Absturzsicherheit | jeder Gerätezugriff mit Zeitlimit; OCR in eigenem Prozess | ein hängender Teil blockiert die App nie |
+| Texterkennung | Tesseract (tessdata_best), direkt aufgerufen | lokal, kostenlos, sehr gut bei gedrucktem Text; erzeugt selbst durchsuchbare PDF-Seiten |
+| Bild | eigener C#-Code: Leerseiten, Ausrichtung (Tesseract OSD), Geraderichten, Bildverbesserung | wenige Zeilen, keine Abhängigkeit |
+| PDF bearbeiten | PDFsharp 6.2.4 (MIT), PdfPig (Apache-2.0) | Zusammenfügen, Drehen, Umsortieren, Text entfernen; Wortpositionen |
+| Absturzsicherheit | jeder Gerätezugriff mit Zeitlimit; Tesseract in eigenem Prozess | ein hängender Teil blockiert die App nie |
 
 ## Abhängigkeiten, geprüft
 
 - **NAPS2.Sdk** bleibt: ein eigener eSCL-Nachbau ist am Einzug gescheitert (siehe Messergebnisse).
 - **CommunityToolkit.Mvvm** bleibt: Quellgeneratoren statt viel Handarbeit, MIT.
 - **USB-Erkennung entfernt** (und damit `System.Management`): gescannt wird ausschließlich über das Netz.
-- In der Pipeline ersetzt: `numpy` (Pillow-Histogramm und Tabelle), `pypdf` (pikepdf), `pypdfium2` (pdfminer.six).
-  Die Laufzeit wurde dadurch etwa 55 MB kleiner.
+- **Python entfernt** (vorher OCRmyPDF, pikepdf, pdfminer.six, Pillow, img2pdf mit eingebettetem Python): Die App ist
+  reines .NET, nur Tesseract läuft als eigenes Programm. Die Erkennung ist praktisch gleich gut (siehe
+  Messergebnisse) und schneller, die portable Laufzeit wesentlich kleiner.
+- **PDFsharp bleibt auf 6.2.4**: ab 6.5 steht es unter AGPL-3.0 mit Lizenzprüfung.

@@ -1,6 +1,3 @@
-using System.Diagnostics;
-using System.Text.Json;
-
 namespace Scanpult.Core;
 
 public sealed record PipelineResult(bool Ok, string? Message, int Pages, int Total, IReadOnlyList<int> BlankPages, int WithoutText = 0);
@@ -8,180 +5,135 @@ public sealed record PipelineResult(bool Ok, string? Message, int Pages, int Tot
 public sealed record OcrWord(string Text, double X, double Y, double W, double H);
 
 /// <summary>
-/// One OCR session per document: pipeline.py runs in serve mode as a child process, pages are fed while the
-/// scanner is still working, and OCR runs page by page in parallel. Hard timeout; killed by its own PID if stuck.
+/// One OCR session per document. Pages are handed over while the scanner is still feeding and processed in parallel:
+/// blank check, orientation, document look, Tesseract → single-page searchable PDF. At the end the pages are merged.
+/// Every step has its own time limit; a failed page is kept without text instead of losing the document.
 /// </summary>
 public sealed class OcrSession : IDisposable
 {
-    private static readonly TimeSpan FinishTimeout = TimeSpan.FromMinutes(10);
+    public static int Workers { get; } = Math.Max(1, Math.Min(3, Environment.ProcessorCount - 1));
 
-    private readonly Process _p;
-    private readonly Task _reader;
-    private readonly TaskCompletionSource<PipelineResult> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Settings _settings;
+    private readonly string _dir = Path.Combine(AppPaths.WorkDir, "ocr-" + Guid.NewGuid().ToString("N"));
+    private readonly SemaphoreSlim _gate = new(Workers);
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Dictionary<int, Task<string?>> _pages = [];
     private readonly List<int> _blanks = [];
-    private readonly System.Text.StringBuilder _stderr = new();
+    private readonly HashSet<int> _failed = [];
+    private readonly object _lock = new();
 
     /// <summary>(page number, blank)</summary>
     public event Action<int, bool>? PageChecked;
 
-    /// <summary>page number whose text has been recognized</summary>
+    /// <summary>page number whose text has been recognized (or that was saved without text)</summary>
     public event Action<int>? PageRecognized;
 
     public OcrSession(Settings settings)
     {
-        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
-        {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = System.Text.Encoding.UTF8,
-        };
-        psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        AppPaths.AddRuntimeEnv(psi);
-        psi.ArgumentList.Add(AppPaths.PipelineScript);
-        psi.ArgumentList.Add("--serve");
-        psi.ArgumentList.Add("--lang");
-        psi.ArgumentList.Add(settings.OcrLanguages);
-        if (!settings.RemoveBlankPages) psi.ArgumentList.Add("--keep-blank");
-        if (!settings.Enhance) psi.ArgumentList.Add("--no-enhance");
-        _p = Process.Start(psi) ?? throw new InvalidOperationException("Die Texterkennung lässt sich nicht starten (Python fehlt?).");
-        _p.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (_stderr) _stderr.AppendLine(e.Data); };
-        _p.BeginErrorReadLine();
-        EventLog.Write("ocr.start", new { pid = _p.Id, lang = settings.OcrLanguages });
-        _reader = Task.Run(ReadLoopAsync);
+        _settings = settings;
+        if (settings.OcrLanguages != "none" && !Tesseract.Available)
+            throw new InvalidOperationException("Die Texterkennung (Tesseract) fehlt.");
+        Directory.CreateDirectory(_dir);
+        EventLog.Write("ocr.start", new { lang = settings.OcrLanguages, workers = Workers });
     }
 
-    public void AddPage(int number, string path, bool force = false) => Send(new { cmd = "page", index = number, path, force });
+    public void AddPage(int number, string path, bool force = false)
+    {
+        var task = Task.Run(() => ProcessPageAsync(number, path, force, _cts.Token));
+        lock (_lock) _pages[number] = task;
+    }
 
-    public void DropPage(int number) => Send(new { cmd = "drop", index = number });
+    public void DropPage(int number)
+    {
+        lock (_lock) _pages.Remove(number);
+    }
+
+    private async Task<string?> ProcessPageAsync(int number, string image, bool force, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var blank = !force && _settings.RemoveBlankPages && ImageCheck.IsBlank(image);
+            if (blank) lock (_lock) _blanks.Add(number);
+            PageChecked?.Invoke(number, blank);
+            if (blank) return null;
+
+            var lang = _settings.OcrLanguages;
+            var prepared = Path.Combine(_dir, $"page_{number:000}.jpg");
+            var dpi = _settings.Dpi;
+            // a sheet that went in upside down (or sideways) is turned upright first
+            var rotate = lang == "none" ? 0 : await Tesseract.DetectRotationAsync(image, ct);
+            if (_settings.Enhance) ImageTools.Enhance(image, prepared, rotate);
+            else ImageTools.RotateCopy(image, prepared, rotate);
+
+            var pdf = Path.Combine(_dir, $"page_{number:000}.pdf");
+            if (lang == "none")
+            {
+                PdfTools.ImagePage(prepared, pdf, dpi);
+            }
+            else
+            {
+                try
+                {
+                    await Tesseract.OcrToPdfAsync(prepared, lang, dpi, pdf, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    // keep the page (image only); the app says "ohne Text"
+                    EventLog.Write("ocr.page-failed", new { number, ex.Message });
+                    lock (_lock) _failed.Add(number);
+                    PdfTools.ImagePage(prepared, pdf, dpi);
+                }
+            }
+            PageRecognized?.Invoke(number);
+            return pdf;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     public async Task<PipelineResult> FinishAsync(string outPdf, CancellationToken ct)
     {
-        Send(new { cmd = "finish", @out = outPdf });
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(FinishTimeout);
+        KeyValuePair<int, Task<string?>>[] pages;
+        lock (_lock) pages = _pages.OrderBy(p => p.Key).ToArray();
+        List<int> Blanks() { lock (_lock) return [.. _blanks.Order()]; }
         try
         {
-            var r = await _done.Task.WaitAsync(timeout.Token);
-            EventLog.Write("ocr.end", r);
-            return r;
-        }
-        catch (OperationCanceledException)
-        {
-            Kill();
-            var r = new PipelineResult(false, ct.IsCancellationRequested ? "Abgebrochen" : "Texterkennung hängt und wurde beendet", 0, 0, _blanks);
-            EventLog.Write("ocr.end", r);
-            return r;
-        }
-    }
-
-    private void Send(object msg)
-    {
-        try
-        {
-            _p.StandardInput.WriteLine(JsonSerializer.Serialize(msg));
-            _p.StandardInput.Flush();
-        }
-        catch (Exception ex)
-        {
-            _done.TrySetResult(new PipelineResult(false, "Texterkennung beendet: " + ex.Message, 0, 0, _blanks));
-        }
-    }
-
-    private async Task ReadLoopAsync()
-    {
-        try
-        {
-            while (await _p.StandardOutput.ReadLineAsync() is { } line)
+            await Task.WhenAll(pages.Select(p => p.Value)).WaitAsync(TimeSpan.FromMinutes(10), ct);
+            var parts = pages.Select(p => p.Value.Result).Where(p => p is not null).Cast<string>().ToList();
+            PipelineResult result;
+            if (parts.Count == 0)
             {
-                using var doc = JsonDocument.Parse(line);
-                var r = doc.RootElement;
-                switch (r.GetProperty("event").GetString())
-                {
-                    case "page":
-                        var idx = r.GetProperty("index").GetInt32();
-                        var blank = r.GetProperty("blank").GetBoolean();
-                        if (blank) lock (_blanks) _blanks.Add(idx);
-                        PageChecked?.Invoke(idx, blank);
-                        break;
-                    case "ocr":
-                        PageRecognized?.Invoke(r.GetProperty("index").GetInt32());
-                        break;
-                    case "ocr_failed":
-                        EventLog.Write("ocr.page-failed", new { index = r.GetProperty("index").GetInt32(), detail = r.GetProperty("detail").GetString() });
-                        PageRecognized?.Invoke(r.GetProperty("index").GetInt32());
-                        break;
-                    case "done":
-                        _done.TrySetResult(new PipelineResult(true, null, r.GetProperty("pages").GetInt32(), r.GetProperty("total").GetInt32(), Blanks(),
-                            r.TryGetProperty("without_text", out var wt) ? wt.GetInt32() : 0));
-                        break;
-                    case "error":
-                        _done.TrySetResult(new PipelineResult(false, r.GetProperty("message").GetString(), 0, 0, Blanks()));
-                        break;
-                }
+                result = new PipelineResult(false, "allblank", 0, pages.Length, Blanks());
             }
-            await _p.WaitForExitAsync();
-            string err;
-            lock (_stderr) err = _stderr.ToString();
-            _done.TrySetResult(new PipelineResult(false, $"Texterkennung beendet (Code {_p.ExitCode}) {err[^Math.Min(300, err.Length)..]}", 0, 0, Blanks()));
+            else
+            {
+                PdfTools.Merge(parts, outPdf);
+                int failed;
+                lock (_lock) failed = _failed.Count;
+                result = new PipelineResult(true, null, parts.Count, pages.Length, Blanks(), failed);
+            }
+            EventLog.Write("ocr.end", result);
+            return result;
         }
         catch (Exception ex)
         {
-            _done.TrySetResult(new PipelineResult(false, ex.Message, 0, 0, Blanks()));
+            _cts.Cancel();
+            var r = new PipelineResult(false, ex is TimeoutException ? "Texterkennung hängt und wurde beendet" : ex.Message, 0, pages.Length, Blanks());
+            EventLog.Write("ocr.end", r);
+            return r;
         }
-    }
-
-    private List<int> Blanks()
-    {
-        lock (_blanks) return [.. _blanks.Order()];
-    }
-
-    private void Kill()
-    {
-        try { if (!_p.HasExited) _p.Kill(entireProcessTree: true); } catch { }
     }
 
     public void Dispose()
     {
-        Kill();
-        _p.Dispose();
+        _cts.Cancel();
+        try { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); } catch { }
     }
 
     /// <summary>Recognized words with positions (normalized 0..1, top-left) per page of a finished PDF.</summary>
-    public static async Task<List<List<OcrWord>>> ReadWordsAsync(Settings settings, string pdf, CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = System.Text.Encoding.UTF8,
-        };
-        psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        AppPaths.AddRuntimeEnv(psi);
-        psi.ArgumentList.Add(AppPaths.PipelineScript);
-        psi.ArgumentList.Add("--words");
-        psi.ArgumentList.Add(pdf);
-        using var p = Process.Start(psi)!;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        try
-        {
-            var json = await p.StandardOutput.ReadToEndAsync(timeout.Token);
-            await p.WaitForExitAsync(timeout.Token);
-            using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.GetProperty("pages").EnumerateArray()
-                .Select(pg => pg.GetProperty("words").EnumerateArray()
-                    .Select(w => new OcrWord(w.GetProperty("t").GetString() ?? "", w.GetProperty("x").GetDouble(), w.GetProperty("y").GetDouble(), w.GetProperty("w").GetDouble(), w.GetProperty("h").GetDouble()))
-                    .ToList())
-                .ToList();
-        }
-        finally
-        {
-            try { if (!p.HasExited) p.Kill(true); } catch { }
-        }
-    }
+    public static Task<List<List<OcrWord>>> ReadWordsAsync(Settings settings, string pdf, CancellationToken ct) =>
+        Task.Run(() => PdfTools.ReadWords(pdf), ct);
 }

@@ -8,7 +8,7 @@ Einrichten (Windows 11, x64):
    (nötig, um das Gerät im Heimnetz zu finden; Scanpult sucht es selbst über eSCL/AirScan)
 4. Zahnrad > Ablage: den gewünschten Ordner wählen
 
-Alles Nötige ist dabei (Python, OCRmyPDF, Tesseract, Sprachmodelle Deutsch/Englisch) – es muss nichts
+Alles Nötige ist dabei (Texterkennung Tesseract, Sprachmodelle Deutsch/Englisch) – es muss nichts
 installiert werden. Scanpult sendet keine Daten ins Internet; es spricht nur mit dem Gerät im Heimnetz.
 
 Einstellungen und Protokoll liegen in %LOCALAPPDATA%\Scanpult (settings.json, events.jsonl).
