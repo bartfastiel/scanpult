@@ -6,8 +6,10 @@ namespace Scanpult.Core;
 /// <summary>Locations of Scanpult's own data. Everything stays on this PC.</summary>
 public static class AppPaths
 {
-    public static string DataDir { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Scanpult");
+    /// <summary>%LOCALAPPDATA%\Scanpult; SCANPULT_DATA points a separate instance elsewhere (tests, demo screenshots).</summary>
+    public static string DataDir { get; } = Environment.GetEnvironmentVariable("SCANPULT_DATA") is { Length: > 0 } dir
+        ? Path.GetFullPath(dir)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Scanpult");
 
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string EventsFile => Path.Combine(DataDir, "events.jsonl");

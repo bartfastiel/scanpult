@@ -9,6 +9,10 @@ sind aber nicht getestet.
 
 **Keine Daten ins Internet.** Scanpult spricht nur mit dem Gerät im Heimnetz; die Texterkennung läuft lokal auf dem PC.
 
+![Scanpult mit einer gescannten Rechnung: Liste der Scans, Seitenvorschau, blau umrahmte Datumsangaben](docs/scanpult.png)
+
+<sub>Alle Screenshots zeigen die synthetische Testvorlage aus `testpages/`.</sub>
+
 ## Funktionen
 
 - **Beidseitig ∞ / Einseitig ∞** scannt bei jedem Einlegen von selbst, **1×** scannt einmal, **Vom Glas** mit
@@ -63,6 +67,10 @@ erhalten. **Entfernen:** den Ordner löschen; Einstellungen und Protokoll liegen
   Windows-Papierkorb.
 - **Einstellungen** (Zahnrad): Tintenstand, Textsprache, Qualität, leere Seiten entfernen, Bildverbesserung, Ablage.
 
+| Erkannter Text (Regler auf „Text“) | Einstellungen |
+|---|---|
+| ![Erkannter Text über der Vorschau](docs/scanpult-text.png) | ![Einstellungen mit Tintenstand, Textsprache, Qualität und Ablage](docs/scanpult-einstellungen.png) |
+
 ## Wenn etwas nicht klappt
 
 - **Gerät wird nicht gefunden:** PC und Gerät müssen im selben Netz sein; das Gerät muss eingeschaltet sein und
@@ -92,6 +100,8 @@ Texterkennung messen: Testseiten drucken (`.\tools\print-testpages.ps1`), scanne
   z. B. `.\tools\scanpult.ps1 state`, `.\tools\scanpult.ps1 events -Follow`
 - Jeder Knopfdruck, jeder Scan und jedes Ergebnis landet in `%LOCALAPPDATA%\Scanpult\events.jsonl` (ohne
   Dokumentinhalte)
+- Die Umgebungsvariable `SCANPULT_DATA` lenkt Einstellungen und Protokoll in einen anderen Ordner, z. B. für eine
+  zweite Instanz mit Testdaten (dann in deren `settings.json` einen anderen `ControlPort` eintragen)
 
 ## Aufbau
 
@@ -102,6 +112,7 @@ Texterkennung messen: Testseiten drucken (`.\tools\print-testpages.ps1`), scanne
 | `testpages/` | synthetische Testvorlage mit Grundwahrheit (PDF und Druckbilder) |
 | `tools/` | Laufzeit bauen, Einrichtung, Fernsteuerung, Testseiten drucken, OCR messen (`OcrCheck`), Lizenzen sammeln |
 | `notes/` | Messergebnisse und Entwurf |
+| `docs/` | Screenshots |
 
 ## Lizenz
 
