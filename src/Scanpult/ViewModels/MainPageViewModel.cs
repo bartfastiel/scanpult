@@ -88,10 +88,24 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     [ObservableProperty] public partial DocumentItem? Selected { get; set; }
 
+    /// <summary>Delete / text menu: only for a finished, selected document.</summary>
+    public bool SelectedIsDone => Selected?.Status == DocStatus.Done;
+
+    private DocumentItem? _watched;
+
     partial void OnSelectedChanged(DocumentItem? value)
     {
+        if (_watched is not null) _watched.PropertyChanged -= OnSelectedDocChanged;
+        _watched = value;
+        if (_watched is not null) _watched.PropertyChanged += OnSelectedDocChanged;
+        OnPropertyChanged(nameof(SelectedIsDone));
         // older documents: show date frames (no automatic rename)
         if (value is { Status: DocStatus.Done, Dates: null }) _ = AnalyzeAsync(value, applyBest: false);
+    }
+
+    private void OnSelectedDocChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DocumentItem.Status)) OnPropertyChanged(nameof(SelectedIsDone));
     }
 
     // ---- device ----
@@ -449,7 +463,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                     Info = DocumentItem.When(f.LastWriteTime),
                 });
             }
-            Selected = Documents.FirstOrDefault();
+            // nothing is opened at start: the preview stays calm, the eye goes to the buttons
         }
         catch (Exception ex)
         {

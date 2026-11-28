@@ -739,6 +739,8 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static bool IsDoneDoc(DocumentItem? doc) => doc?.Status == DocStatus.Done;
 
+    public static Visibility ShowIfNull(object? o) => o is null ? Visibility.Visible : Visibility.Collapsed;
+
     public static Visibility ShowIfAny(int n) => n > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public static Visibility ShowIfMany(int n) => n > 1 ? Visibility.Visible : Visibility.Collapsed;

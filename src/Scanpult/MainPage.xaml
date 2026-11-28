@@ -207,7 +207,7 @@
                 <Grid Padding="14,0,4,0">
                     <TextBlock Margin="0,0,72,0" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind ViewModel.OutputFolderName, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                     <Button x:Name="DeleteDocButton" Margin="0,0,36,0" Height="30" MinWidth="30" Padding="6,0" HorizontalAlignment="Right" AutomationProperties.AutomationId="DeleteDocument" AutomationProperties.Name="Dokument löschen"
-                        Click="DeleteDoc_Click" IsEnabled="{x:Bind local:MainPage.CanDelete(ViewModel.Selected, ViewModel.Selected.IsBusy), Mode=OneWay}" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="In den Papierkorb (Entf)">
+                        Click="DeleteDoc_Click" IsEnabled="{x:Bind ViewModel.SelectedIsDone, Mode=OneWay}" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="In den Papierkorb (Entf)">
                         <FontIcon x:Name="DeleteDocIcon" FontSize="14" Glyph="&#xE74D;" />
                     </Button>
                     <Button HorizontalAlignment="Right" AutomationProperties.AutomationId="OpenFolder" AutomationProperties.Name="Ordner öffnen" Command="{x:Bind ViewModel.OpenFolderCommand}"
@@ -272,7 +272,7 @@
                         <HyperlinkButton x:Name="ShowTextLink" Padding="4,2" AutomationProperties.AutomationId="ShowText" Click="ShowText_Click" Content="Text" />
                     </StackPanel>
                     <DropDownButton Grid.Column="2" Height="32" Padding="8,0" AccessKey="T" AutomationProperties.AutomationId="TextMenu" AutomationProperties.Name="Texterkennung"
-                        IsEnabled="{x:Bind local:MainPage.IsDoneDoc(ViewModel.Selected), Mode=OneWay}" ToolTipService.ToolTip="Texterkennung">
+                        IsEnabled="{x:Bind ViewModel.SelectedIsDone, Mode=OneWay}" ToolTipService.ToolTip="Texterkennung">
                         <Grid>
                             <FontIcon FontSize="14" Glyph="&#xE8D2;" />
                             <Ellipse Width="8" Height="8" Margin="0,-6,-8,0" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="#FFE0A000"
@@ -317,6 +317,10 @@
                         <Canvas x:Name="DateCanvas" />
                     </Grid>
                 </ScrollViewer>
+
+                <!--  Empty state: only the logo, faint  -->
+                <Image Grid.Row="1" Grid.Column="1" Width="160" Height="160" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                    Opacity="0.12" Source="Assets/Logo.png" Visibility="{x:Bind local:MainPage.ShowIfNull(ViewModel.Selected), Mode=OneWay}" />
 
                 <!--  Floating page tools (bottom left over the page): navigation from 2 pages, rotate, delete  -->
                 <Border Grid.Row="1" Grid.Column="1" Margin="12" Padding="4" HorizontalAlignment="Left" VerticalAlignment="Bottom"
