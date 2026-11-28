@@ -11,3 +11,5 @@ scans/
 captures/
 decompiled/
 __pycache__/
+dist/
+src/artifacts/

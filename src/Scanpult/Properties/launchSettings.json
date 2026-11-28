@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Scanpult (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "Scanpult (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
