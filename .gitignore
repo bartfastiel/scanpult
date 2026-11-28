@@ -1,0 +1,12 @@
+.env
+node_modules/
+cache/
+browser-profile/
+bin/
+obj/
+*.user
+.vs/
+scans/
+*.pdf
+captures/
+decompiled/
