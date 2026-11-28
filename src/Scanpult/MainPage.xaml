@@ -24,17 +24,14 @@
 
         <!--  Title bar = toolbar: device, status, source, scan, auto, settings, window buttons  -->
         <TitleBar x:Name="AppTitleBar" Height="52" Title="Scanpult">
-            <TitleBar.IconSource>
-                <ImageIconSource ImageSource="Assets/Logo.png" />
-            </TitleBar.IconSource>
             <TitleBar.Content>
-                <Grid Margin="8,0,0,0" ColumnSpacing="10">
+                <Grid Margin="4,0,0,0" HorizontalAlignment="Left" ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="140" />
+                        <ColumnDefinition Width="220" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="210" />
                     </Grid.ColumnDefinitions>
 
                     <!--  Device: printer with feeder; a sheet shows paper in the feeder, red outline shows a problem  -->
@@ -66,23 +63,23 @@
                         </StackPanel.Resources>
                         <ToggleButton x:Name="DuplexToggle" Height="34" Padding="10,0" AutomationProperties.AutomationId="SourceDuplex" AutomationProperties.Name="Beidseitig"
                             Click="Source_Click" Tag="0" CornerRadius="6,0,0,6" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}"
-                            IsChecked="{x:Bind local:MainPage.Is(ViewModel.SourceIndex, 0), Mode=OneWay}" ToolTipService.ToolTip="Einzug, Vorder- und Rückseite">
+                            IsChecked="{x:Bind local:MainPage.Is(ViewModel.SourceIndex, 0), Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
-                                <PathIcon Width="16" Height="16" Data="M2,1 H9 L14,6 V15 H2 Z M3,2 V14 H13 V7 H8 V2 Z M4.5,9 H11.5 V10 H4.5 Z M4.5,11.5 H10 V12.5 H4.5 Z" />
+                                <PathIcon Width="16" Height="16" Data="M5,1 H15 V12 H5 Z M6,2 V11 H14 V2 Z M1,4 H11 V15 H1 Z M2,5 V14 H10 V5 Z M3,7.5 H9 V8.5 H3 Z M3,10 H8 V11 H3 Z" />
                                 <TextBlock Text="Beidseitig" />
                             </StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="SimplexToggle" Height="34" Padding="10,0" AutomationProperties.AutomationId="SourceSimplex" AutomationProperties.Name="Einseitig"
                             Click="Source_Click" Tag="1" CornerRadius="0" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}"
-                            IsChecked="{x:Bind local:MainPage.Is(ViewModel.SourceIndex, 1), Mode=OneWay}" ToolTipService.ToolTip="Einzug, nur Vorderseiten">
+                            IsChecked="{x:Bind local:MainPage.Is(ViewModel.SourceIndex, 1), Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
-                                <PathIcon Width="16" Height="16" Data="M2,1 H9 L14,6 V15 H2 Z M3,2 V14 H13 V7 H8 V2 Z M9,2.6 V6 H12.4 Z M4.5,9 H11.5 V10 H4.5 Z M4.5,11.5 H10 V12.5 H4.5 Z" />
+                                <PathIcon Width="16" Height="16" Data="M3,1 H13 V15 H3 Z M4,2 V14 H12 V2 Z M5.5,5 H10.5 V6 H5.5 Z M5.5,7.5 H10.5 V8.5 H5.5 Z M5.5,10 H9 V11 H5.5 Z" />
                                 <TextBlock Text="Einseitig" />
                             </StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="GlassToggle" Height="34" Padding="10,0" AutomationProperties.AutomationId="SourceGlass" AutomationProperties.Name="Vom Glas"
                             Click="Source_Click" Tag="2" CornerRadius="0,6,6,0" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}"
-                            IsChecked="{x:Bind local:MainPage.Is(ViewModel.SourceIndex, 2), Mode=OneWay}" ToolTipService.ToolTip="Vom Glas: Bücher und einzelne Seiten">
+                            IsChecked="{x:Bind local:MainPage.Is(ViewModel.SourceIndex, 2), Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Width="16" Height="16" Data="M1,9 H15 V14 H1 Z M2,10 V13 H14 V10 Z M2.4,3.2 L14.6,8 L14.2,9 L2,4.2 Z M4,11 H9 V12 H4 Z" />
                                 <TextBlock Text="Vom Glas" />
@@ -94,32 +91,30 @@
                     <Grid Grid.Column="2" VerticalAlignment="Center">
                         <Button Height="34" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Scan" Command="{x:Bind ViewModel.ScanCommand}"
                             Style="{StaticResource AccentButtonStyle}" Visibility="{x:Bind ViewModel.ShowScanButton, Mode=OneWay}">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <PathIcon Width="16" Height="16" Data="M3,1 H13 V15 H3 Z M4,2 V14 H12 V2 Z M5.5,4 H10.5 V5 H5.5 Z M5.5,11 H10.5 V12 H5.5 Z M0.5,7.4 H15.5 V8.6 H0.5 Z" />
-                                <TextBlock Text="{x:Bind local:MainPage.ScanLabel(ViewModel.BookActive), Mode=OneWay}" />
-                            </StackPanel>
+                            <TextBlock Text="{x:Bind local:MainPage.ScanLabel(ViewModel.BookActive), Mode=OneWay}" />
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="S" Modifiers="Control" />
                             </Button.KeyboardAccelerators>
                         </Button>
-                        <StackPanel HorizontalAlignment="Center" AutomationProperties.AutomationId="WaitingForPaper" Orientation="Horizontal" Spacing="8"
+                        <StackPanel HorizontalAlignment="Center" AutomationProperties.AutomationId="WaitingForPaper" AutomationProperties.Name="Wartet auf Papier" ToolTipService.ToolTip="Wartet auf Papier" Orientation="Horizontal" Spacing="8"
                             Visibility="{x:Bind ViewModel.WaitingForPaper, Mode=OneWay}">
                             <PathIcon Width="16" Height="16" Data="M1,11 H15 V15 H1 Z M2,12 V14 H14 V12 Z M4,2 H10 V9 H4 Z M5,3 V8 H9 V3 Z M11.5,4 L15,7 L11.5,10 Z" Foreground="{ThemeResource OkBrush}" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Wartet auf Papier" />
+
                         </StackPanel>
                         <Button Height="34" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Cancel" Command="{x:Bind ViewModel.CancelCommand}" Content="Abbrechen"
                             Visibility="{x:Bind ViewModel.IsScanning, Mode=OneWay}" />
                     </Grid>
 
-                    <!--  One slot: auto mode (feeder) or finish/discard (glass document)  -->
+                    <!--  One slot (fixed width): auto mode (feeder) | finish/discard (glass) | blank-page question  -->
                     <Grid Grid.Column="3" VerticalAlignment="Center">
                         <ToggleSwitch MinWidth="0" AutomationProperties.AutomationId="AutoScan" IsOn="{x:Bind ViewModel.AutoScan, Mode=TwoWay}"
                             OffContent="Scannt auf Knopfdruck" OnContent="Scannt beim Einlegen"
-                            Visibility="{x:Bind local:MainPage.Hidden(ViewModel.IsGlass), Mode=OneWay}" />
-                        <StackPanel Orientation="Horizontal" Spacing="6" Visibility="{x:Bind ViewModel.BookActive, Mode=OneWay}">
+                            IsEnabled="{x:Bind local:MainPage.Not(ViewModel.IsGlass), Mode=OneWay}"
+                            Opacity="{x:Bind local:MainPage.ZeroIf(ViewModel.IsGlass), Mode=OneWay}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" Visibility="{x:Bind local:MainPage.ShowBook(ViewModel.BookActive, ViewModel.BlankPrompt), Mode=OneWay}">
                             <Button Height="34" AutomationProperties.AutomationId="FinishBook" Command="{x:Bind ViewModel.FinishBookCommand}" Content="Fertigstellen" />
                             <Button Width="34" Height="34" Padding="0" AutomationProperties.AutomationId="DiscardBook" AutomationProperties.Name="Verwerfen"
-                                IsEnabled="{x:Bind local:MainPage.Not(ViewModel.IsScanning), Mode=OneWay}" ToolTipService.ToolTip="Verwerfen">
+                                IsEnabled="{x:Bind local:MainPage.Not(ViewModel.IsScanning), Mode=OneWay}">
                                 <FontIcon FontSize="14" Glyph="&#xE74D;" />
                                 <Button.Flyout>
                                     <Flyout x:Name="DiscardFlyout">
@@ -131,23 +126,24 @@
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Visibility="{x:Bind ViewModel.BlankPrompt, Mode=OneWay}">
+                            <Button Height="34" AutomationProperties.AutomationId="BlankRescan" Command="{x:Bind ViewModel.RescanBlankCommand}" Content="Nochmal scannen" />
+                            <Button Height="34" AutomationProperties.AutomationId="BlankKeep" Command="{x:Bind ViewModel.KeepBlankCommand}" Content="Behalten" />
+                        </StackPanel>
                     </Grid>
 
                     <!--  Status line: problems (red) or what is happening; empty when all is fine  -->
                     <StackPanel Grid.Column="4" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
                         <ProgressRing Width="14" Height="14" IsActive="{x:Bind ViewModel.ActivityBusy, Mode=OneWay}" />
-                        <TextBlock MaxWidth="190" VerticalAlignment="Center" AutomationProperties.AutomationId="Status" AutomationProperties.LiveSetting="Polite"
+                        <TextBlock MaxWidth="260" VerticalAlignment="Center" AutomationProperties.AutomationId="Status" AutomationProperties.LiveSetting="Polite"
                             Foreground="{x:Bind local:MainPage.StatusBrush(ViewModel.StatusIsProblem), Mode=OneWay}"
                             Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
-                        <HyperlinkButton Padding="4,2" AutomationProperties.AutomationId="BlankRescan" Command="{x:Bind ViewModel.RescanBlankCommand}" Content="Nochmal scannen"
-                            Visibility="{x:Bind ViewModel.BlankPrompt, Mode=OneWay}" />
-                        <HyperlinkButton Padding="4,2" AutomationProperties.AutomationId="BlankKeep" Command="{x:Bind ViewModel.KeepBlankCommand}" Content="Behalten"
-                            Visibility="{x:Bind ViewModel.BlankPrompt, Mode=OneWay}" />
                     </StackPanel>
                 </Grid>
             </TitleBar.Content>
             <TitleBar.RightHeader>
-                <StackPanel Margin="0,0,6,0" Orientation="Horizontal" Spacing="2">
+                <StackPanel Margin="0,0,6,0" Orientation="Horizontal" Spacing="10">
+                    <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind local:MainPage.Version(), Mode=OneTime}" />
                     <!--  only when a cartridge is nearly empty  -->
                     <FontIcon VerticalAlignment="Center" FontSize="15" Glyph="&#xEB42;" Foreground="{x:Bind local:MainPage.InkBrush(ViewModel.InkLowColor), Mode=OneWay}"
                         ToolTipService.ToolTip="{x:Bind ViewModel.InkLowText, Mode=OneWay}" Visibility="{x:Bind ViewModel.InkLow, Mode=OneWay}" />
@@ -172,39 +168,36 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <Grid ColumnSpacing="8" RowSpacing="6" IsHitTestVisible="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" Opacity="{x:Bind local:MainPage.DimUnless(ViewModel.CanChangeSource), Mode=OneWay}">
+                                    <Grid ColumnSpacing="8" RowSpacing="4" IsTapEnabled="True">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="110" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="40" />
+                                            <RowDefinition Height="40" />
+                                            <RowDefinition Height="40" />
+                                            <RowDefinition Height="40" />
+                                            <RowDefinition Height="40" />
+                                            <RowDefinition Height="40" />
                                         </Grid.RowDefinitions>
                                         <TextBlock VerticalAlignment="Center" Text="Sprache" />
-                                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Language" AutomationProperties.Name="Sprache der Texterkennung"
+                                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Language" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" AutomationProperties.Name="Sprache der Texterkennung"
                                             SelectedIndex="{x:Bind ViewModel.LanguageIndex, Mode=TwoWay}">
                                             <x:String>Deutsch und Englisch</x:String>
                                             <x:String>Deutsch</x:String>
                                             <x:String>Englisch</x:String>
                                         </ComboBox>
                                         <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Qualität" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Quality" AutomationProperties.Name="Qualität"
+                                        <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="Quality" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" AutomationProperties.Name="Qualität"
                                             SelectedIndex="{x:Bind ViewModel.QualityIndex, Mode=TwoWay}">
                                             <x:String>Klein</x:String>
                                             <x:String>Normal</x:String>
                                             <x:String>Fein</x:String>
                                         </ComboBox>
-                                        <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Scans" />
-                                        <ToggleSwitch Grid.Row="2" Grid.Column="1" AutomationProperties.AutomationId="Color" AutomationProperties.Name="Farbe" IsOn="{x:Bind ViewModel.Color, Mode=TwoWay}" OffContent="grau" OnContent="farbig" />
-                                        <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Leere Seiten" />
-                                        <ToggleSwitch Grid.Row="3" Grid.Column="1" AutomationProperties.AutomationId="RemoveBlank" AutomationProperties.Name="Leere Seiten entfernen" IsOn="{x:Bind ViewModel.RemoveBlankPages, Mode=TwoWay}" OffContent="behalten" OnContent="entfernt" />
-                                        <TextBlock Grid.Row="4" VerticalAlignment="Center" Text="Bild" />
-                                        <ToggleSwitch Grid.Row="4" Grid.Column="1" AutomationProperties.AutomationId="Enhance" AutomationProperties.Name="Bild verbessern" IsOn="{x:Bind ViewModel.Enhance, Mode=TwoWay}" OffContent="unverändert" OnContent="verbessert" />
+                                        <ToggleSwitch Grid.Row="2" Grid.ColumnSpan="2" AutomationProperties.AutomationId="Color" AutomationProperties.Name="Farbe" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" IsOn="{x:Bind ViewModel.Color, Mode=TwoWay}" OffContent="Scannt grau" OnContent="Scannt farbig" />
+                                        <ToggleSwitch Grid.Row="3" Grid.ColumnSpan="2" AutomationProperties.AutomationId="RemoveBlank" AutomationProperties.Name="Leere Seiten entfernen" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" IsOn="{x:Bind ViewModel.RemoveBlankPages, Mode=TwoWay}" OffContent="Behält leere Seiten" OnContent="Entfernt leere Seiten" />
+                                        <ToggleSwitch Grid.Row="4" Grid.ColumnSpan="2" AutomationProperties.AutomationId="Enhance" AutomationProperties.Name="Bild verbessern" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" IsOn="{x:Bind ViewModel.Enhance, Mode=TwoWay}" OffContent="Lässt das Bild unverändert" OnContent="Verbessert das Bild" />
                                         <TextBlock Grid.Row="5" VerticalAlignment="Center" Text="Ablage" />
                                         <Grid Grid.Row="5" Grid.Column="1" ColumnSpacing="6">
                                             <Grid.ColumnDefinitions>
@@ -212,7 +205,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock VerticalAlignment="Center" Text="{x:Bind ViewModel.OutputFolderName, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.OutputFolder, Mode=OneWay}" />
-                                            <Button Grid.Column="1" AutomationProperties.AutomationId="ChangeFolder" Click="PickFolder_Click" Content="Ändern …" />
+                                            <Button Grid.Column="1" AutomationProperties.AutomationId="ChangeFolder" IsEnabled="{x:Bind ViewModel.CanChangeSource, Mode=OneWay}" Click="PickFolder_Click" Content="Ändern …" />
                                         </Grid>
                                     </Grid>
                                 </StackPanel>
@@ -267,8 +260,7 @@
             <!--  Splitter: drag to resize, drag to the left edge or double-click to hide/show the list  -->
             <Grid x:Name="Splitter" Grid.Column="1" Background="Transparent" AutomationProperties.AutomationId="Splitter" AutomationProperties.Name="Liste breiter oder schmaler ziehen"
                 DoubleTapped="Splitter_DoubleTapped" PointerCaptureLost="Splitter_PointerReleased" PointerEntered="Splitter_PointerEntered" PointerExited="Splitter_PointerExited"
-                PointerMoved="Splitter_PointerMoved" PointerPressed="Splitter_PointerPressed" PointerReleased="Splitter_PointerReleased"
-                ToolTipService.ToolTip="Ziehen: Liste breiter oder schmaler · Doppelklick: ein- oder ausblenden">
+                PointerMoved="Splitter_PointerMoved" PointerPressed="Splitter_PointerPressed" PointerReleased="Splitter_PointerReleased">
                 <Rectangle Width="1" HorizontalAlignment="Center" Fill="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Rectangle x:Name="SplitterGrip" Width="4" Height="36" VerticalAlignment="Center" Fill="{ThemeResource ControlStrongStrokeColorDefaultBrush}" Opacity="0.35" RadiusX="2" RadiusY="2" />
             </Grid>
@@ -285,12 +277,12 @@
                 </Grid.ColumnDefinitions>
 
                 <!--  Name + scan/text fader  -->
-                <Grid Grid.ColumnSpan="2" Padding="8,6,10,6" ColumnSpacing="12" Visibility="{x:Bind local:MainPage.ShowIfNotNull(ViewModel.Selected), Mode=OneWay}">
+                <Grid Grid.ColumnSpan="2" Padding="8,6,10,6" ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="NameBox" AutomationProperties.AutomationId="NameBox" AutomationProperties.Name="Dateiname" FontSize="15"
+                    <TextBox x:Name="NameBox" AutomationProperties.AutomationId="NameBox" AutomationProperties.Name="Dateiname" FontSize="15" IsEnabled="{x:Bind local:MainPage.NotNull(ViewModel.Selected), Mode=OneWay}"
                         KeyDown="NameBox_KeyDown" LostFocus="NameBox_LostFocus"
                         Text="{x:Bind ViewModel.Selected.NameDraft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, FallbackValue=''}" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6"

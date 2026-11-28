@@ -119,10 +119,15 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     [ObservableProperty] public partial bool ActivityBusy { get; set; }
 
+    /// <summary>A neutral, short-lived message (partial success); not red.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusIsProblem))]
+    public partial bool ActivityIsNotice { get; set; }
+
     /// <summary>One status line: a device problem wins, otherwise what is happening (or nothing).</summary>
     public string StatusText => DeviceProblem && !string.IsNullOrEmpty(DeviceSummary) ? DeviceSummary : ActivityText;
 
-    public bool StatusIsProblem => DeviceProblem || ActivityIsError;
+    public bool StatusIsProblem => DeviceProblem || (ActivityIsError && !ActivityIsNotice);
 
     /// <summary>The last glass page came out blank; the status line asks "Nochmal scannen" / "Behalten".</summary>
     [ObservableProperty] public partial bool BlankPrompt { get; set; }
@@ -318,9 +323,13 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         LoadRecentDocuments();
     }
 
+    private bool _firstDeviceState = true;
+
     private void ApplyDevice(DeviceState s)
     {
-        var paperArrived = s.PaperInFeeder && !PaperInFeeder;
+        // paper that is already in the feeder when the app starts does not count as "just inserted"
+        var paperArrived = s.PaperInFeeder && !PaperInFeeder && !_firstDeviceState;
+        _firstDeviceState = false;
         var problemSolved = DeviceProblem && !(s.IsProblem || !s.NetworkReachable);
         DeviceSummary = s.Summary;
         DeviceProblem = s.IsProblem || !s.NetworkReachable;
@@ -348,7 +357,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             if (generation != _autoGeneration) return;
             _autoPending = false;
             OnPropertyChanged(nameof(ShowScanButton));
-            if (!AutoActive || IsScanning || !PaperInFeeder || BookActive || DeviceProblem)
+            if (!AutoActive || IsScanning || !PaperInFeeder || BookActive || DeviceProblem || CloseWhenIdle)
             {
                 UpdateActivity();
                 return;
@@ -391,7 +400,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     // ---- commands ----
 
-    private bool CanScanFeeder() => !IsScanning && !BookActive && PaperInFeeder && !DeviceProblem;
+    private bool CanScanFeeder() => !IsScanning && !BookActive && PaperInFeeder && !DeviceProblem && !CloseWhenIdle;
 
     private bool CanScanSelected() => _glass ? CanScanPlaten() : CanScanFeeder();
 
@@ -405,7 +414,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     [RelayCommand(CanExecute = nameof(CanScanFeeder))]
     private Task ScanSimplex() => StartScanAsync(ScanMode.Simplex);
 
-    private bool CanScanPlaten() => !IsScanning && NetworkReachable;
+    private bool CanScanPlaten() => !IsScanning && NetworkReachable && !CloseWhenIdle;
 
     [RelayCommand(CanExecute = nameof(CanScanPlaten))]
     private Task ScanPlaten() => StartScanAsync(ScanMode.Platen);
@@ -568,7 +577,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                     {
                         doc.Pages.Add(new PageItem { Number = n, ImagePath = path, State = blank ? PageState.Blank : PageState.Scanned });
                         if (blank) BlankPrompt = true;
-                        else doc.Ocr?.AddPage(n, path);
+                        else doc.Ocr?.AddPage(n, path, force: mode == ScanMode.Platen);
                         UpdateActivity();
                     });
                 }, token));
@@ -659,9 +668,17 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         {
             if (!result.Ok)
             {
-                doc.Status = DocStatus.Failed;
-                doc.Info = "nicht gespeichert";
-                ShowError("Nicht gespeichert", new InvalidOperationException(result.Message));
+                if (result.Message == "allblank")
+                {
+                    Discard(doc);
+                    ShowError("Nur leere Seiten", null, notice: true);
+                }
+                else
+                {
+                    doc.Status = DocStatus.Failed;
+                    doc.Info = "nicht gespeichert";
+                    ShowError("Nicht gespeichert", new InvalidOperationException(result.Message));
+                }
                 UpdateActivity();
                 CheckCloseWhenIdle();
                 return;
@@ -675,7 +692,12 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                 RenameFile(doc, typed);
             else
                 doc.NameDraft = doc.DisplayName;
-            if (result.WithoutText > 0) ShowError(result.WithoutText == 1 ? "Eine Seite ohne Texterkennung gespeichert" : $"{result.WithoutText} Seiten ohne Texterkennung gespeichert", null);
+            if (result.WithoutText > 0)
+            {
+                var note = result.WithoutText == 1 ? "1 Seite ohne Text" : $"{result.WithoutText} Seiten ohne Text";
+                doc.Info = $"{doc.Info} · {note}";
+                ShowError(note, null, notice: true);
+            }
             EventLog.Write("doc.ready", doc.ToJson());
             UpdateActivity();
             CheckCloseWhenIdle();
@@ -701,16 +723,17 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             (text, busy) = ("", false);
 
         // progress beats an old error; an error stays only while nothing else happens
-        if (ActivityIsError && (busy || BlankPrompt)) ActivityIsError = false;
+        if (ActivityIsError && (busy || BlankPrompt)) { ActivityIsError = false; ActivityIsNotice = false; }
         if (ActivityIsError) return;
         ActivityBusy = busy;
         ActivityText = text;
     }
 
-    private void ShowError(string message, Exception? ex)
+    private void ShowError(string message, Exception? ex, bool notice = false)
     {
         if (ex is not null) EventLog.Write("error", new { message, type = ex.GetType().Name, detail = ex.Message });
         var generation = ++_errorGeneration;
+        ActivityIsNotice = notice;
         ActivityIsError = true;
         ActivityBusy = false;
         ActivityText = message;
@@ -725,6 +748,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     private void DismissError()
     {
         ActivityIsError = false;
+        ActivityIsNotice = false;
         UpdateActivity();
     }
 
@@ -767,6 +791,9 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     {
         if (!HasPendingWork) return false;
         CloseWhenIdle = true;
+        _autoGeneration++;
+        ScanCommand.NotifyCanExecuteChanged();
+        ScanPlatenCommand.NotifyCanExecuteChanged();
         EventLog.Write("app.close-deferred", new { IsScanning, BookActive, ocr = Documents.Count(d => d.Status == DocStatus.Ocr) });
         if (BookActive && !IsScanning)
         {

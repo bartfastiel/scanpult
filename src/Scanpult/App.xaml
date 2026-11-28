@@ -28,6 +28,7 @@
                     <SolidColorBrush x:Key="OverlayTextBrush" Color="#FF0B5A8C" />
                     <SolidColorBrush x:Key="OverlayPageBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="InkTrackBrush" Color="#FFE9EEEA" />
+                    <SolidColorBrush x:Key="InkBlackBrush" Color="#FF1E1E1E" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="OkBrush" Color="#FF6CCB86" />
@@ -38,6 +39,7 @@
                     <SolidColorBrush x:Key="OverlayTextBrush" Color="#FF0B5A8C" />
                     <SolidColorBrush x:Key="OverlayPageBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="InkTrackBrush" Color="#FFB9C2BC" />
+                    <SolidColorBrush x:Key="InkBlackBrush" Color="#FF5A5A5A" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

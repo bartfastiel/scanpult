@@ -75,6 +75,17 @@ def ocr_env():
 
 
 def ocr_page(image, tmp, index, lang, force=False):
+    try:
+        return _ocr_page(image, tmp, index, lang, force)
+    except Exception as e:  # noqa: BLE001 - keep the page as image-only PDF instead of losing the document
+        import img2pdf
+        emit(event="ocr_failed", index=index, detail=f"{type(e).__name__}: {e}")
+        raw = Path(tmp) / f"raw_{index:03d}.pdf"
+        raw.write_bytes(img2pdf.convert([str(image)]))
+        return raw
+
+
+def _ocr_page(image, tmp, index, lang, force=False):
     """One page: blank check, then image -> single-page searchable PDF. Returns the PDF path or None if blank."""
     f = ink_fraction(image)
     blank = f < BLANK_THRESHOLD and not OPTIONS["keep_blank"] and not force
@@ -134,7 +145,7 @@ def serve(lang):
                     return 4
                 pdfs = [p for _, p in results if p is not None]
                 if not pdfs:
-                    emit(event="error", message="Alle Seiten sind leer.")
+                    emit(event="error", message="allblank")
                     return 3
                 merge(pdfs, msg["out"])
                 without = sum(1 for _, p in results if p is not None and p.name.startswith("raw_"))

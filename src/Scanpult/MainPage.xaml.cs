@@ -57,7 +57,6 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     {
         ViewModel = new MainPageViewModel(a => DispatcherQueue.TryEnqueue(() => a()));
         InitializeComponent();
-        AppTitleBar.Title = MainWindow.AppTitle;
         ViewModel.PropertyChanged += OnViewModelChanged;
         ViewModel.ShowRequested += App.BringToFront;
         ViewModel.QuitRequested += App.Quit;
@@ -73,7 +72,12 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         App.Window.AppWindow.Closing += (_, args) =>
         {
             // pending work (scan, open glass document, OCR) is finished first, then the app closes by itself
-            if (ViewModel.DeferClose()) args.Cancel = true;
+            if (ViewModel.DeferClose())
+            {
+                // finish in the background without a window; the app quits by itself when done
+                args.Cancel = true;
+                App.Window.AppWindow.Hide();
+            }
         };
         _control = new ControlServer(ViewModel.ControlPort, ViewModel);
         if (!_control.TryStart() && ControlServer.TryShowExisting(ViewModel.ControlPort))
@@ -105,7 +109,11 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         }
         var sameDoc = ReferenceEquals(_doc, doc);
         _doc = doc;
-        if (!sameDoc) FadeSlider.Value = 0; // a new document always starts on the scan
+        if (!sameDoc)
+        {
+            FadeSlider.Value = 0; // a new document always starts on the scan
+            PageScroller.ChangeView(0, 0, 1, true);
+        }
         if (_doc is not null)
         {
             _doc.PropertyChanged += OnDocChanged;
@@ -365,13 +373,13 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     private void PageHost_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         var pt = e.GetCurrentPoint(PageScroller);
-        if (!pt.Properties.IsLeftButtonPressed) return;
+        if (!pt.Properties.IsLeftButtonPressed || (PageScroller.ScrollableWidth <= 0 && PageScroller.ScrollableHeight <= 0)) return;
         _panning = true;
         _panStart = pt.Position;
         _panH = PageScroller.HorizontalOffset;
         _panV = PageScroller.VerticalOffset;
         PageHost.CapturePointer(e.Pointer);
-        ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeAll);
+        ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
         e.Handled = true;
     }
 
@@ -509,6 +517,12 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static bool Not(bool v) => !v;
 
+    public static bool NotNull(object? o) => o is not null;
+
+    public static double ZeroIf(bool v) => v ? 0 : 1;
+
+    public static Visibility ShowBook(bool bookActive, bool blankPrompt) => bookActive && !blankPrompt ? Visibility.Visible : Visibility.Collapsed;
+
     public static bool Is(int value, int expected) => value == expected;
 
     public static double DimUnless(bool v) => v ? 1 : 0.45;
@@ -521,7 +535,9 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static Visibility ShowIfNotNull(object? o) => o is null ? Visibility.Collapsed : Visibility.Visible;
 
-    public static string ScanLabel(bool bookActive) => bookActive ? "Nächste Seite" : "Scannen";
+    public static string ScanLabel(bool bookActive) => bookActive ? "Weiterscannen" : "Scannen";
+
+    public static string Version() => MainWindow.AppTitle;
 
     public static string DiscardQuestion(int pages) => pages == 1 ? "1 Seite verwerfen?" : $"{pages} Seiten verwerfen?";
 
@@ -531,13 +547,8 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static Brush LampBrush(bool problem) => problem ? Res("ProblemBrush") : Res("OkBrush");
 
-    public static string ConnectionTip(bool usb, bool net) => (usb, net) switch
-    {
-        (true, true) => "Verbunden über USB und Netz",
-        (false, true) => "Verbunden über das Netz",
-        (true, false) => "Nur über USB verbunden, Scannen braucht das Netz",
-        _ => "Drucker nicht erreichbar",
-    };
+    /// <summary>Only a problem gets a tooltip.</summary>
+    public static string? ConnectionTip(bool usb, bool net) => net ? null : usb ? "Nur über USB verbunden" : "Drucker nicht erreichbar";
 
     public static double InkHeight(int percent) => Math.Max(2, 34 * percent / 100.0);
 
@@ -548,6 +559,6 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         "C" => ColorHelper.FromArgb(255, 0, 170, 230),
         "M" => ColorHelper.FromArgb(255, 220, 0, 120),
         "Y" => ColorHelper.FromArgb(255, 245, 200, 0),
-        _ => ColorHelper.FromArgb(255, 30, 30, 30),
+        _ => ((SolidColorBrush)Res("InkBlackBrush")).Color,
     });
 }

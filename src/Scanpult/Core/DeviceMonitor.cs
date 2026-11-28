@@ -46,7 +46,7 @@ public sealed record DeviceState
 
     /// <summary>Display messages that affect scanning (printing-only ones like paper tray or ink are ignored here).</summary>
     public bool ScanRelevantDisplay => DisplaySeverity is "Error" or "Warning" && !string.IsNullOrWhiteSpace(DisplayMessage)
-        && System.Text.RegularExpressions.Regex.IsMatch(DisplayMessage!, "(?i)stau|abdeckung|deckel|scan|vorlage|störung|fehler|jam|cover");
+        && System.Text.RegularExpressions.Regex.IsMatch(DisplayMessage!, "(?i)vorlage|dokument|scanner|scan");
 
     public bool IsProblem => ScanRelevantDisplay || AdfState is "ScannerAdfJam" or "ScannerAdfHatchOpen" or "ScannerAdfMispick" or "ScannerAdfMultipickDetected"
         || ScannerState is "Stopped" or "Down";
