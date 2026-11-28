@@ -45,6 +45,9 @@ public partial class DocumentItem : ObservableObject
 
     internal List<List<OcrWord>>? Words { get; set; }
 
+    /// <summary>Name of an earlier scan with nearly the same first page (likely scanned twice).</summary>
+    [ObservableProperty] public partial string? SimilarTo { get; set; }
+
     /// <summary>Bumped when the PDF was rewritten (pages rotated, removed, reordered).</summary>
     [ObservableProperty] public partial int Revision { get; set; }
 
@@ -774,7 +777,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             EventLog.Write("doc.ready", doc.ToJson());
             UpdateActivity();
             CheckCloseWhenIdle();
-            _ = AnalyzeAsync(doc, applyBest: true);
+            _ = AnalyzeTodayAsync().ContinueWith(_ => AnalyzeAsync(doc, applyBest: true));
         });
     }
 
@@ -793,6 +796,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             {
                 doc.Words = words;
                 doc.Dates = dates;
+                MarkSimilar(doc);
                 EventLog.Write("doc.dates", new { doc.Id, found = dates.Take(5).Select(d => new { date = d.Date.ToString("yyyy-MM-dd"), d.Text, score = Math.Round(d.Score, 1) }) });
                 // only for a fresh document whose name nobody has touched yet
                 if (applyBest && dates.Count > 0 && dates[0].Score >= 2 && GenericName.IsMatch(doc.DisplayName) && doc.NameDraft == doc.DisplayName)
@@ -803,6 +807,35 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         {
             EventLog.Write("error", new { where = "dates", ex.Message });
         }
+    }
+
+    /// <summary>Compares the first page with other scans of the same day; very similar text means "scanned twice".</summary>
+    private void MarkSimilar(DocumentItem doc)
+    {
+        if (doc.Words is not { Count: > 0 } words) return;
+        var mine = WordSet(words[0]);
+        if (mine.Count < 8) return;
+        foreach (var other in Documents)
+        {
+            if (other == doc || other.Words is not { Count: > 0 } ow || Math.Abs((other.Created - doc.Created).TotalHours) > 24) continue;
+            var theirs = WordSet(ow[0]);
+            if (theirs.Count < 8) continue;
+            var jaccard = (double)mine.Intersect(theirs).Count() / mine.Union(theirs).Count();
+            if (jaccard < 0.6) continue;
+            var (newer, older) = doc.Created >= other.Created ? (doc, other) : (other, doc);
+            newer.SimilarTo = older.DisplayName;
+            EventLog.Write("doc.similar", new { newer = newer.Id, older = older.Id, jaccard = Math.Round(jaccard, 2) });
+        }
+    }
+
+    private static HashSet<string> WordSet(List<OcrWord> page) =>
+        page.Select(w => new string(w.Text.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant()).Where(t => t.Length >= 3).ToHashSet();
+
+    /// <summary>After a new scan: make sure the other scans of today are analysed too, so duplicates can be found.</summary>
+    private async Task AnalyzeTodayAsync()
+    {
+        foreach (var d in Documents.Where(d => d.Status == DocStatus.Done && d.Dates is null && d.Created.Date == DateTime.Today).Take(15).ToList())
+            await AnalyzeAsync(d, applyBest: false);
     }
 
     private static readonly System.Text.RegularExpressions.Regex GenericSuffix = new(@"^_\d{4}( \(\d+\))?$");

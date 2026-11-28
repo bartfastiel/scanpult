@@ -255,7 +255,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Spacing="1">
                                     <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DisplayName, Mode=OneWay}" />
-                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind Info, Mode=OneWay}" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind local:MainPage.InfoLine(Info, SimilarTo), Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                                 <ProgressRing Grid.Column="1" Width="14" Height="14" IsActive="{x:Bind IsBusy, Mode=OneWay}" />
                             </Grid>

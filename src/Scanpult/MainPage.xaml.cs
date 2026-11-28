@@ -700,6 +700,8 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     public static bool CanDelete(object? selected, bool busy) => selected is not null && !busy;
 
+    public static string InfoLine(string info, string? similarTo) => similarTo is null ? info : $"{info} · ähnlich wie {similarTo}";
+
     public static double ZeroIf(bool v) => v ? 0 : 1;
 
     public static double OneOrZero(bool v) => v ? 1 : 0;
