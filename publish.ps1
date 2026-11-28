@@ -5,8 +5,10 @@
 param(
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
     [switch]$Install,
-    [switch]$NoStart
+    [switch]$NoStart,
+    [switch]$Zip
 )
+#   .\publish.ps1 -Zip            # + dist\Scanpult-<version>-win-x64.zip (portable, incl. runtime from tools\make-runtime.ps1)
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'src\Scanpult\Scanpult.csproj'
 $output = Join-Path $PSScriptRoot "dist\Scanpult-$Arch"
@@ -18,8 +20,24 @@ dotnet publish $project -c Release -r "win-$Arch" -p:Platform=$Arch -p:WindowsPa
     -p:WindowsAppSDKSelfContained=true -p:SelfContained=true -p:PublishAot=false -p:PublishTrimmed=false `
     -p:CopyOutputSymbolsToPublishDirectory=false -o $output
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)." }
+# Portable: bundle the runtime (Python + OCR packages, Tesseract, language models) when it has been built
+# with tools\make-runtime.ps1; plus the setup helper and the readme.
+$runtime = Join-Path $PSScriptRoot 'dist\runtime'
+if (Test-Path (Join-Path $runtime 'python\python.exe')) {
+    Copy-Item $runtime (Join-Path $output 'runtime') -Recurse
+    Copy-Item (Join-Path $PSScriptRoot 'tools\Einrichten.ps1'), (Join-Path $PSScriptRoot 'tools\LIESMICH.txt') $output
+    Copy-Item (Join-Path $PSScriptRoot 'LICENSE'), (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.md') $output
+}
 $files = Get-ChildItem $output -Recurse -File
 '{0} files, {1:N1} MB -> {2}' -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB), (Join-Path $output $exeName)
+
+if ($Zip) {
+    $version = ([xml](Get-Content $project)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+    $zipPath = Join-Path $PSScriptRoot "dist\Scanpult-$version-win-$Arch.zip"
+    if (Test-Path $zipPath) { Remove-Item $zipPath }
+    Compress-Archive -Path (Join-Path $output '*') -DestinationPath $zipPath -CompressionLevel Optimal
+    '{0:N0} MB -> {1}' -f ((Get-Item $zipPath).Length / 1MB), $zipPath
+}
 
 if (-not $Install) { return }
 

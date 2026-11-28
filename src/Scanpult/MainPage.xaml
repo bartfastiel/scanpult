@@ -224,6 +224,9 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <!--  thin line: above it this session's scans, below the older documents  -->
+                                <Rectangle Grid.ColumnSpan="2" Height="1" Margin="-4,-7,0,0" VerticalAlignment="Top" Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.55"
+                                    Visibility="{x:Bind SeparatorAbove, Mode=OneWay}" />
                                 <StackPanel Spacing="1">
                                     <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DisplayName, Mode=OneWay}" />
                                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind local:MainPage.InfoLine(Info, SimilarTo), Mode=OneWay}" TextTrimming="CharacterEllipsis" />
@@ -262,7 +265,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="NameBox" AutomationProperties.AutomationId="NameBox" AutomationProperties.Name="Dateiname" FontSize="15" IsEnabled="{x:Bind local:MainPage.NotNull(ViewModel.Selected), Mode=OneWay}"
-                        KeyDown="NameBox_KeyDown" LostFocus="NameBox_LostFocus"
+                        GotFocus="NameBox_GotFocus" KeyDown="NameBox_KeyDown" LostFocus="NameBox_LostFocus"
                         Text="{x:Bind ViewModel.Selected.NameDraft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, FallbackValue=''}" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6"
                         IsHitTestVisible="{x:Bind HasWords, Mode=OneWay}" Opacity="{x:Bind local:MainPage.OneIf(HasWords), Mode=OneWay}">

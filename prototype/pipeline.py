@@ -22,8 +22,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-TESSDATA = Path(os.environ["LOCALAPPDATA"]) / "Scanpult" / "tessdata"
-TESSERACT_DIR = Path(r"C:\Program Files\Tesseract-OCR")
+# portable build: the app points to the bundled Tesseract and language models
+TESSDATA = Path(os.environ.get("SCANPULT_TESSDATA") or Path(os.environ["LOCALAPPDATA"]) / "Scanpult" / "tessdata")
+TESSERACT_DIR = Path(os.environ.get("SCANPULT_TESSERACT") or r"C:\Program Files\Tesseract-OCR")
 BLANK_THRESHOLD = 0.0005  # share of pixels darker than 160 (see notes/prototyp-ergebnisse.md)
 WORKERS = max(1, min(3, (os.cpu_count() or 2) - 1))
 OPTIONS = {"keep_blank": False, "enhance": True}

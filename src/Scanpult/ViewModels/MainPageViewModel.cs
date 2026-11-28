@@ -45,6 +45,12 @@ public partial class DocumentItem : ObservableObject
 
     internal List<List<OcrWord>>? Words { get; set; }
 
+    /// <summary>Scanned with this window (since the app was started).</summary>
+    public bool ThisSession { get; init; }
+
+    /// <summary>First older document right below this session's scans: a thin line above it.</summary>
+    [ObservableProperty] public partial bool SeparatorAbove { get; set; }
+
     /// <summary>The recognized text looks like nonsense (e.g. handwriting).</summary>
     [ObservableProperty] public partial bool TextDoubtful { get; set; }
 
@@ -86,12 +92,27 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
 
     public ObservableCollection<DocumentItem> Documents { get; } = [];
 
+    /// <summary>Puts the thin line between this session's scans and the older documents (none before the first scan).</summary>
+    private void RefreshSeparator()
+    {
+        var hasSession = Documents.Any(d => d.ThisSession);
+        var first = hasSession ? Documents.FirstOrDefault(d => !d.ThisSession) : null;
+        foreach (var d in Documents) d.SeparatorAbove = d == first;
+    }
+
     [ObservableProperty] public partial DocumentItem? Selected { get; set; }
 
     /// <summary>Delete / text menu: only for a finished, selected document.</summary>
     public bool SelectedIsDone => Selected?.Status == DocStatus.Done;
 
     private DocumentItem? _watched;
+
+    partial void OnSelectedChanged(DocumentItem? oldValue, DocumentItem? newValue)
+    {
+        // leaving a document with a typed name: save it for that document
+        if (oldValue is { Status: DocStatus.Done } old && old.NameDraft != old.DisplayName && !string.IsNullOrWhiteSpace(old.NameDraft))
+            ApplyName(old);
+    }
 
     partial void OnSelectedChanged(DocumentItem? value)
     {
@@ -398,6 +419,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     public MainPageViewModel(Action<Action> ui)
     {
         _ui = ui;
+        Documents.CollectionChanged += (_, _) => RefreshSeparator();
         Directory.CreateDirectory(AppPaths.WorkDir);
         CleanOldWork();
         _monitor = new DeviceMonitor(() => _settings.PrinterHost);
@@ -680,7 +702,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             var number = _settings.NextNumber++;
             _settings.Save();
             var generic = DocumentNaming.Generic(DateTime.Now, number);
-            doc = new DocumentItem { Id = _nextId++, Created = DateTime.Now, GenericName = generic, Mode = mode, DisplayName = generic, NameDraft = generic, Info = DocumentItem.When(DateTime.Now) };
+            doc = new DocumentItem { Id = _nextId++, Created = DateTime.Now, GenericName = generic, Mode = mode, DisplayName = generic, NameDraft = generic, Info = DocumentItem.When(DateTime.Now), ThisSession = true };
             try
             {
                 doc.Ocr = new OcrSession(_settings);

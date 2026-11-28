@@ -656,7 +656,17 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         }
     }
 
-    private void NameBox_LostFocus(object sender, RoutedEventArgs e) => ViewModel.ApplyNameCommand.Execute(null);
+    // the document whose name is being typed (the selection may already have changed when focus leaves)
+    private DocumentItem? _nameDoc;
+
+    private void NameBox_GotFocus(object sender, RoutedEventArgs e) => _nameDoc = ViewModel.Selected;
+
+    private void NameBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        var doc = _nameDoc ?? ViewModel.Selected;
+        _nameDoc = null;
+        if (doc is not null) ViewModel.ApplyNameCommand.Execute(doc);
+    }
 
     /// <summary>Ctrl+S saves (applies) the typed file name.</summary>
     private void SaveName_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

@@ -42,7 +42,7 @@ public static class FileOps
     /// <summary>Runs pipeline.py with the given arguments; throws with stderr on failure.</summary>
     public static async Task RunPipelineAsync(Settings settings, TimeSpan timeout, params string[] args)
     {
-        var psi = new ProcessStartInfo(settings.Python)
+        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -50,6 +50,7 @@ public static class FileOps
             CreateNoWindow = true,
         };
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        AppPaths.AddRuntimeEnv(psi);
         psi.ArgumentList.Add(AppPaths.PipelineScript);
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
@@ -64,7 +65,7 @@ public static class FileOps
     /// <summary>Rewrites the PDF with a new page list (order, rotation; missing pages are removed). Text layer stays.</summary>
     public static async Task EditPdfAsync(Settings settings, string pdf, IEnumerable<(int page, int rotate)> ops)
     {
-        var psi = new ProcessStartInfo(settings.Python)
+        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -72,6 +73,7 @@ public static class FileOps
             CreateNoWindow = true,
         };
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        AppPaths.AddRuntimeEnv(psi);
         psi.ArgumentList.Add(AppPaths.PipelineScript);
         psi.ArgumentList.Add("--edit");
         psi.ArgumentList.Add(pdf);

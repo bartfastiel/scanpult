@@ -29,7 +29,7 @@ public sealed class OcrSession : IDisposable
 
     public OcrSession(Settings settings)
     {
-        var psi = new ProcessStartInfo(settings.Python)
+        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -39,6 +39,7 @@ public sealed class OcrSession : IDisposable
             StandardOutputEncoding = System.Text.Encoding.UTF8,
         };
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        AppPaths.AddRuntimeEnv(psi);
         psi.ArgumentList.Add(AppPaths.PipelineScript);
         psi.ArgumentList.Add("--serve");
         psi.ArgumentList.Add("--lang");
@@ -151,7 +152,7 @@ public sealed class OcrSession : IDisposable
     /// <summary>Recognized words with positions (normalized 0..1, top-left) per page of a finished PDF.</summary>
     public static async Task<List<List<OcrWord>>> ReadWordsAsync(Settings settings, string pdf, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(settings.Python)
+        var psi = new ProcessStartInfo(AppPaths.PythonExe(settings))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -160,6 +161,7 @@ public sealed class OcrSession : IDisposable
             StandardOutputEncoding = System.Text.Encoding.UTF8,
         };
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        AppPaths.AddRuntimeEnv(psi);
         psi.ArgumentList.Add(AppPaths.PipelineScript);
         psi.ArgumentList.Add("--words");
         psi.ArgumentList.Add(pdf);
