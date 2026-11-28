@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="Scanpult.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Scanpult">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <!--  The page brings its own title bar (toolbar); see MainPage.AppTitleBar.  -->
+    <Frame x:Name="RootFrame" />
+</Window>
