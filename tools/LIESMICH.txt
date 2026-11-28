@@ -6,7 +6,10 @@ Einrichten (Windows 11, x64):
 2. Einrichten.ps1 ausführen (legt die Verknüpfung im Startmenü an), oder Scanpult.exe direkt starten
 3. Beim ersten Start fragt Windows evtl., ob Scanpult im privaten Netz kommunizieren darf: zulassen
    (nötig, um das Gerät im Heimnetz zu finden; Scanpult sucht es selbst über eSCL/AirScan)
-4. Zahnrad > Ablage: den gewünschten Ordner wählen
+4. Zahnrad > „Speichert in …“ > „Ändern“: den gewünschten Ordner wählen
+
+Beim ersten Start warnt Windows evtl., weil die App nicht signiert ist: „Weitere Informationen“ > „Trotzdem ausführen“.
+Hilfe und Bedienung: https://github.com/bartfastiel/scanpult
 
 Alles Nötige ist dabei (Texterkennung Tesseract, Sprachmodelle Deutsch/Englisch) – es muss nichts
 installiert werden. Scanpult sendet keine Daten ins Internet; es spricht nur mit dem Gerät im Heimnetz.
