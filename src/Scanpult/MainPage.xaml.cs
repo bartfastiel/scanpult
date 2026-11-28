@@ -95,6 +95,11 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainPageViewModel.WaitingForPaper) or nameof(MainPageViewModel.AutoScan) or nameof(MainPageViewModel.AutoDuplexOn)
+            or nameof(MainPageViewModel.PaperInFeeder) or nameof(MainPageViewModel.IsScanning) or nameof(MainPageViewModel.DeviceProblem))
+            UpdateAutoSpin();
+        if (e.PropertyName == nameof(MainPageViewModel.BookActive))
+            GlassButton.Style = ViewModel.BookActive ? (Style)Application.Current.Resources["AccentButtonStyle"] : (Style)Application.Current.Resources["DefaultButtonStyle"];
         if (e.PropertyName == nameof(MainPageViewModel.Selected)) ShowDocument(ViewModel.Selected);
     }
 
@@ -621,6 +626,12 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         ToolTipService.SetToolTip(DeletePageButton, "Seite löschen");
     }
 
+    private void RedoText_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Selected is not { } doc || sender is not MenuFlyoutItem { Tag: string tag }) return;
+        _ = ViewModel.RedoTextAsync(doc, tag.Length == 0 ? null : tag);
+    }
+
     private void Thumbs_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
     {
         if (!CanEditPages) return;
@@ -665,12 +676,40 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
         });
     }
 
-    private void Source_Click(object sender, RoutedEventArgs e)
+    private void AutoDuplex_Click(object sender, RoutedEventArgs e) => ToggleAuto(true);
+
+    private void AutoSimplex_Click(object sender, RoutedEventArgs e) => ToggleAuto(false);
+
+    private void ToggleAuto(bool duplex)
     {
-        if (sender is FrameworkElement { Tag: string tag }) ViewModel.SourceIndex = int.Parse(tag);
-        DuplexToggle.IsChecked = ViewModel.SourceIndex == 0;
-        SimplexToggle.IsChecked = ViewModel.SourceIndex == 1;
-        GlassToggle.IsChecked = ViewModel.SourceIndex == 2;
+        ViewModel.ToggleAuto(duplex);
+        // the toggle flips itself on click; the view model decides
+        AutoDuplexToggle.IsChecked = ViewModel.AutoDuplexOn;
+        AutoSimplexToggle.IsChecked = ViewModel.AutoSimplexOn;
+        UpdateAutoSpin();
+    }
+
+    // the latched ∞ pulses gently while auto mode waits for paper: obviously "on and watching"
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? _spin;
+
+    private void UpdateAutoSpin()
+    {
+        _spin?.Stop();
+        _spin = null;
+        AutoDuplexIcon.Opacity = 1;
+        AutoSimplexIcon.Opacity = 1;
+        if (!ViewModel.WaitingForPaper) return;
+        var icon = ViewModel.AutoDuplexOn ? AutoDuplexIcon : AutoSimplexIcon;
+        var anim = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        {
+            From = 1, To = 0.35, Duration = new Duration(TimeSpan.FromSeconds(1.2)),
+            AutoReverse = true, RepeatBehavior = Microsoft.UI.Xaml.Media.Animation.RepeatBehavior.Forever,
+        };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(anim, icon);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(anim, "Opacity");
+        _spin = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        _spin.Children.Add(anim);
+        _spin.Begin();
     }
 
     private void DiscardConfirm_Click(object sender, RoutedEventArgs e)
@@ -697,6 +736,18 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     public static bool Not(bool v) => !v;
 
     public static bool NotNull(object? o) => o is not null;
+
+    public static bool IsDoneDoc(DocumentItem? doc) => doc?.Status == DocStatus.Done;
+
+    public static Visibility ShowIfAny(int n) => n > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public static Visibility ShowIfMany(int n) => n > 1 ? Visibility.Visible : Visibility.Collapsed;
+
+    public static Visibility Doubtful(DocumentItem? doc, bool doubtful) => doc is not null && doubtful ? Visibility.Visible : Visibility.Collapsed;
+
+    public static string GlassLabel(bool bookActive, bool blankPrompt) => blankPrompt ? "Nochmal scannen" : bookActive ? "Weiterscannen" : "Vom Glas 1×";
+
+    public static Visibility ShowBookTools(bool bookActive, bool blankPrompt, bool scanning) => bookActive && !blankPrompt && !scanning ? Visibility.Visible : Visibility.Collapsed;
 
     public static bool CanDelete(object? selected, bool busy) => selected is not null && !busy;
 

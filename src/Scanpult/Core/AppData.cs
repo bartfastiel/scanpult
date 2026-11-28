@@ -66,6 +66,7 @@ public sealed class Settings
     {
         "deu" => "deu",
         "eng" => "eng",
+        "none" => "none",
         _ => "deu+eng",
     };
 }

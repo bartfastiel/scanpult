@@ -27,6 +27,7 @@ TESSERACT_DIR = Path(r"C:\Program Files\Tesseract-OCR")
 BLANK_THRESHOLD = 0.0005  # share of pixels darker than 160 (see notes/prototyp-ergebnisse.md)
 WORKERS = max(1, min(3, (os.cpu_count() or 2) - 1))
 OPTIONS = {"keep_blank": False, "enhance": True}
+FAILED = set()  # pages whose OCR failed (saved image-only)
 
 _print_lock = threading.Lock()
 
@@ -80,6 +81,7 @@ def ocr_page(image, tmp, index, lang, force=False):
     except Exception as e:  # noqa: BLE001 - keep the page as image-only PDF instead of losing the document
         import img2pdf
         emit(event="ocr_failed", index=index, detail=f"{type(e).__name__}: {e}")
+        FAILED.add(index)
         raw = Path(tmp) / f"raw_{index:03d}.pdf"
         raw.write_bytes(img2pdf.convert([str(image)]))
         return raw
@@ -100,6 +102,9 @@ def _ocr_page(image, tmp, index, lang, force=False):
         shutil.copyfile(image, enhanced)
     raw = Path(tmp) / f"raw_{index:03d}.pdf"
     raw.write_bytes(img2pdf.convert([str(enhanced)]))
+    if lang == "none":  # "Ohne Texterkennung": image only, on purpose
+        emit(event="ocr", index=index, seconds=0)
+        return raw
     out = Path(tmp) / f"ocr_{index:03d}.pdf"
     t = time.monotonic()
     cmd = [sys.executable, "-m", "ocrmypdf", "-l", lang, "--output-type", "pdf", "--rotate-pages",
@@ -108,6 +113,7 @@ def _ocr_page(image, tmp, index, lang, force=False):
     if res.returncode != 0:
         # keep the page anyway (image only), the app says "ohne Texterkennung"
         emit(event="ocr_failed", index=index, detail=res.stderr.strip()[-400:])
+        FAILED.add(index)
         return raw
     emit(event="ocr", index=index, seconds=round(time.monotonic() - t, 1))
     return out
@@ -148,7 +154,7 @@ def serve(lang):
                     emit(event="error", message="allblank")
                     return 3
                 merge(pdfs, msg["out"])
-                without = sum(1 for _, p in results if p is not None and p.name.startswith("raw_"))
+                without = len(FAILED)
                 emit(event="done", path=msg["out"], pages=len(pdfs), total=len(results), without_text=without,
                      seconds=round(time.monotonic() - t0, 1))
                 return 0
@@ -239,9 +245,56 @@ def edit(pdf_path, ops_json):
     return 0
 
 
+def strip(pdf_path, out_path=None):
+    """Rebuild the PDF from its page images: no text layer (e.g. handwriting that OCR turned into nonsense)."""
+    import io
+    import img2pdf
+    from pypdf import PdfReader, PdfWriter
+    reader = PdfReader(io.BytesIO(Path(pdf_path).read_bytes()))
+    writer = PdfWriter()
+    for page in reader.pages:
+        images = list(page.images)
+        if not images:
+            writer.add_page(page)
+            continue
+        image = max(images, key=lambda im: len(im.data))
+        box = page.mediabox
+        layout = img2pdf.get_layout_fun((float(box.width), float(box.height)))
+        new_page = PdfReader(io.BytesIO(img2pdf.convert(image.data, layout_fun=layout))).pages[0]
+        rotation = int(page.get("/Rotate", 0) or 0) % 360
+        if rotation:
+            new_page.rotate(rotation)
+        writer.add_page(new_page)
+    target = Path(out_path or pdf_path)
+    tmp = target.with_suffix(".strip.part")
+    with open(tmp, "wb") as fh:
+        writer.write(fh)
+    os.replace(tmp, target)
+    emit(event="done", path=str(target))
+    return 0
+
+
+def reocr(pdf_path, lang):
+    """Recognize the text again (other language): strip the old layer, then OCR."""
+    with tempfile.TemporaryDirectory(prefix="scanpult-") as tmp:
+        bare = Path(tmp) / "bare.pdf"
+        strip(pdf_path, bare)
+        out = Path(tmp) / "ocr.pdf"
+        cmd = [sys.executable, "-m", "ocrmypdf", "-l", lang, "--output-type", "pdf", "--optimize", "1", str(bare), str(out)]
+        res = subprocess.run(cmd, env=ocr_env(), capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if res.returncode != 0:
+            emit(event="error", message=res.stderr.strip()[-400:])
+            return 4
+        os.replace(out, pdf_path)
+    emit(event="done", path=str(pdf_path))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--edit", help="PDF to rewrite with --ops")
+    ap.add_argument("--strip", help="remove the text layer of this PDF")
+    ap.add_argument("--reocr", help="recognize the text of this PDF again (with --lang)")
     ap.add_argument("--ops", help="JSON page list for --edit")
     ap.add_argument("--serve", action="store_true")
     ap.add_argument("--words", help="print recognized words with positions of this PDF")
@@ -257,6 +310,10 @@ def main():
         return words(a.words)
     if a.edit:
         return edit(a.edit, a.ops)
+    if a.strip:
+        return strip(a.strip)
+    if a.reocr:
+        return reocr(a.reocr, a.lang)
     if a.serve:
         return serve(a.lang)
     return batch(a.out, a.lang, a.images)

@@ -45,6 +45,9 @@ public partial class DocumentItem : ObservableObject
 
     internal List<List<OcrWord>>? Words { get; set; }
 
+    /// <summary>The recognized text looks like nonsense (e.g. handwriting).</summary>
+    [ObservableProperty] public partial bool TextDoubtful { get; set; }
+
     /// <summary>Name of an earlier scan with nearly the same first page (likely scanned twice).</summary>
     [ObservableProperty] public partial string? SimilarTo { get; set; }
 
@@ -169,8 +172,40 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     /// starts scanning without a fresh user action.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowScanButton), nameof(WaitingForPaper))]
+    [NotifyPropertyChangedFor(nameof(ShowScanButton), nameof(WaitingForPaper), nameof(AutoDuplexOn), nameof(AutoSimplexOn))]
     public partial bool AutoScan { get; set; }
+
+    /// <summary>The ⟳ part of "Beidseitig" is latched.</summary>
+    public bool AutoDuplexOn => AutoScan && _settings.Duplex;
+
+    /// <summary>The ⟳ part of "Einseitig" is latched.</summary>
+    public bool AutoSimplexOn => AutoScan && !_settings.Duplex;
+
+    /// <summary>⟳ next to Beidseitig/Einseitig: latch auto mode with these sides; again = off; the other ⟳ switches sides (no scan).</summary>
+    public void ToggleAuto(bool duplex)
+    {
+        if (!CanToggleAuto) return;
+        if (AutoScan && _settings.Duplex == duplex)
+        {
+            AutoScan = false;
+            return;
+        }
+        var switching = AutoScan;
+        _settings.Duplex = duplex;
+        _settings.Save();
+        OnPropertyChanged(nameof(Duplex));
+        OnPropertyChanged(nameof(AutoDuplexOn));
+        OnPropertyChanged(nameof(AutoSimplexOn));
+        if (switching)
+        {
+            EventLog.Write("ui", new { setting = "autoSides", duplex });
+            UpdateActivity();
+        }
+        else
+        {
+            AutoScan = true;
+        }
+    }
 
     partial void OnAutoScanChanged(bool value)
     {
@@ -181,7 +216,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         if (value && PaperInFeeder && !IsScanning) ScheduleAutoScan();
     }
 
-    public bool CanToggleAuto => !_glass && !BookActive;
+    public bool CanToggleAuto => !BookActive && !CloseWhenIdle;
 
     private bool AutoActive => AutoScan && !_glass;
 
@@ -249,10 +284,10 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     /// <summary>0 = Deutsch und Englisch, 1 = Deutsch, 2 = Englisch.</summary>
     public int LanguageIndex
     {
-        get => _settings.Language switch { "deu" => 1, "eng" => 2, _ => 0 };
+        get => _settings.Language switch { "deu" => 1, "eng" => 2, "none" => 3, _ => 0 };
         set
         {
-            var lang = value switch { 1 => "deu", 2 => "eng", _ => "auto" };
+            var lang = value switch { 1 => "deu", 2 => "eng", 3 => "none", _ => "auto" };
             if (lang == _settings.Language) return;
             _settings.Language = lang;
             _settings.Save();
@@ -374,6 +409,8 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         OnPropertyChanged(nameof(StatusText));
         ScanPlatenCommand.NotifyCanExecuteChanged();
         ScanCommand.NotifyCanExecuteChanged();
+        ScanDuplexCommand.NotifyCanExecuteChanged();
+        ScanSimplexCommand.NotifyCanExecuteChanged();
         if (problemSolved || (paperArrived && ActivityIsError)) DismissError();
         if (paperArrived && AutoActive && !IsScanning) ScheduleAutoScan();
     }
@@ -442,16 +479,31 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         return BlankPrompt ? RescanBlank() : _glass ? StartScanAsync(ScanMode.Platen) : StartScanAsync(Duplex ? ScanMode.Duplex : ScanMode.Simplex);
     }
 
+    /// <summary>Big part of "Beidseitig": scan once (ends auto mode).</summary>
     [RelayCommand(CanExecute = nameof(CanScanFeeder))]
-    private Task ScanDuplex() => StartScanAsync(ScanMode.Duplex);
+    private Task ScanDuplex()
+    {
+        if (AutoScan) AutoScan = false;
+        return StartScanAsync(ScanMode.Duplex);
+    }
 
+    /// <summary>Big part of "Einseitig": scan once (ends auto mode).</summary>
     [RelayCommand(CanExecute = nameof(CanScanFeeder))]
-    private Task ScanSimplex() => StartScanAsync(ScanMode.Simplex);
+    private Task ScanSimplex()
+    {
+        if (AutoScan) AutoScan = false;
+        return StartScanAsync(ScanMode.Simplex);
+    }
 
     private bool CanScanPlaten() => !IsScanning && NetworkReachable && !CloseWhenIdle;
 
+    /// <summary>"Vom Glas" / "Weiterscannen" / "Nochmal scannen".</summary>
     [RelayCommand(CanExecute = nameof(CanScanPlaten))]
-    private Task ScanPlaten() => StartScanAsync(ScanMode.Platen);
+    private Task ScanPlaten()
+    {
+        if (BlankPrompt) DropBlankPage();
+        return StartScanAsync(ScanMode.Platen);
+    }
 
     private bool CanFinishBook() => !IsScanning && BookActive && BookPageCount > 0;
 
@@ -568,7 +620,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     {
         EventLog.Write("ui", new { button = "blank-rescan" });
         DropBlankPage();
-        return ScanCommand.CanExecute(null) ? ScanCommand.ExecuteAsync(null) : Task.CompletedTask;
+        return CanScanPlaten() ? StartScanAsync(ScanMode.Platen) : Task.CompletedTask;
     }
 
     [RelayCommand]
@@ -797,6 +849,8 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                 doc.Words = words;
                 doc.Dates = dates;
                 MarkSimilar(doc);
+                doc.TextDoubtful = LooksLikeNonsense(words);
+                if (doc.TextDoubtful && applyBest) ShowError("Text unleserlich?", null, notice: true);
                 EventLog.Write("doc.dates", new { doc.Id, found = dates.Take(5).Select(d => new { date = d.Date.ToString("yyyy-MM-dd"), d.Text, score = Math.Round(d.Score, 1) }) });
                 // only for a fresh document whose name nobody has touched yet
                 if (applyBest && dates.Count > 0 && dates[0].Score >= 2 && GenericName.IsMatch(doc.DisplayName) && doc.NameDraft == doc.DisplayName)
@@ -825,6 +879,48 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
             var (newer, older) = doc.Created >= other.Created ? (doc, other) : (other, doc);
             newer.SimilarTo = older.DisplayName;
             EventLog.Write("doc.similar", new { newer = newer.Id, older = older.Id, jaccard = Math.Round(jaccard, 2) });
+        }
+    }
+
+    /// <summary>Handwriting turns into letter salad: few tokens look like words (letters only, a vowel, sane casing).</summary>
+    private static bool LooksLikeNonsense(List<List<OcrWord>> pages)
+    {
+        var tokens = pages.SelectMany(p => p).Select(w => w.Text.Trim('.', ',', ':', ';', '!', '?', '"', '„', '“', '(', ')')).Where(t => t.Length >= 3).ToList();
+        if (tokens.Count < 12) return false;
+        static bool Wordish(string t)
+        {
+            if (t.Any(char.IsDigit)) return true; // numbers, dates, amounts are fine
+            if (!t.All(c => char.IsLetter(c) || c == '-')) return false;
+            if (!t.Any(c => "aeiouäöüyAEIOUÄÖÜY".Contains(c))) return false;
+            var upperInside = t.Skip(1).Count(char.IsUpper);
+            return upperInside == 0 || upperInside == t.Length - 1; // "Haus" or "GMBH", not "hAuS"
+        }
+        return tokens.Count(Wordish) / (double)tokens.Count < 0.55;
+    }
+
+    /// <summary>"Neu erkennen" in another language, or "Ohne Text" (null): the PDF is rebuilt from its page images.</summary>
+    public async Task RedoTextAsync(DocumentItem doc, string? lang)
+    {
+        if (doc.Status != DocStatus.Done || doc.FilePath is not { } path) return;
+        EventLog.Write("ui", new { action = lang is null ? "text-remove" : "text-redo", doc.Id, lang });
+        ActivityIsError = false;
+        ActivityBusy = true;
+        ActivityText = lang is null ? "Entfernt den Text …" : "Erkennt den Text neu …";
+        try
+        {
+            if (lang is null) await FileOps.RunPipelineAsync(_settings, TimeSpan.FromMinutes(2), "--strip", path);
+            else await FileOps.RunPipelineAsync(_settings, TimeSpan.FromMinutes(10), "--reocr", path, "--lang", lang);
+            doc.Dates = null;
+            doc.Words = null;
+            doc.ChosenDate = null;
+            doc.TextDoubtful = false;
+            doc.Revision++;
+            UpdateActivity();
+            _ = AnalyzeAsync(doc, applyBest: false);
+        }
+        catch (Exception ex)
+        {
+            ShowError(lang is null ? "Text entfernen fehlgeschlagen" : "Texterkennung fehlgeschlagen", ex);
         }
     }
 
@@ -877,7 +973,7 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         else if (CloseWhenIdle)
             text = "Schließt gleich …";
         else if (WaitingForPaper)
-            (text, busy) = ("Wartet auf Papier", false);
+            (text, busy) = (_settings.Duplex ? "Beidseitig ∞ · wartet auf Papier" : "Einseitig ∞ · wartet auf Papier", false);
         else
             (text, busy) = ("", false);
 
@@ -1057,9 +1153,8 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
                     case "cancel": CancelCommand.Execute(null); break;
                     case "auto-on": AutoScan = true; break;
                     case "auto-off": AutoScan = false; break;
-                    case "source-duplex": SourceIndex = 0; break;
-                    case "source-simplex": SourceIndex = 1; break;
-                    case "source-glass": SourceIndex = 2; break;
+                    case "auto-duplex": ToggleAuto(true); break;
+                    case "auto-simplex": ToggleAuto(false); break;
                     case "select":
                         Selected = Documents.FirstOrDefault(d => args.TryGetValue("id", out var sid) && d.Id.ToString() == sid) ?? Selected;
                         break;
