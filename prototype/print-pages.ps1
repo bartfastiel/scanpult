@@ -1,8 +1,8 @@
-# Print page images (one PNG per page) on the Brother as a single job: duplex long edge, monochrome, A4.
+# Print page images (one PNG per page) as a single job: duplex long edge, monochrome, A4.
 # Job-only settings; the queue defaults stay untouched.
 param(
     [Parameter(Mandatory)][string[]]$Pages,
-    [string]$Printer = 'Brother MFC-J5730DW Printer',
+    [string]$Printer = (Get-CimInstance Win32_Printer | Where-Object Default | Select-Object -First 1).Name,
     [switch]$Simplex
 )
 Add-Type -AssemblyName System.Drawing

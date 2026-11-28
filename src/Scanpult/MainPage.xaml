@@ -38,7 +38,7 @@
                     </Grid.ColumnDefinitions>
 
                     <!--  Device: printer with feeder; a sheet shows paper in the feeder, red outline shows a problem  -->
-                    <Viewbox Width="38" Height="31" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind local:MainPage.ConnectionTip(ViewModel.UsbPresent, ViewModel.NetworkReachable), Mode=OneWay}">
+                    <Viewbox Width="38" Height="31" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind local:MainPage.ConnectionTip(ViewModel.NetworkReachable), Mode=OneWay}">
                         <Canvas Width="64" Height="52">
                             <Path Data="M10,14 L22,4 L54,4 L54,14 Z" Fill="{ThemeResource DeviceBodyBrush}" Stroke="{ThemeResource DeviceLineBrush}" StrokeThickness="1.4" />
                             <Path Data="M20,13 L28,2 L48,2 L48,13 Z" Fill="{ThemeResource PaperBrush}" Stroke="{ThemeResource OkBrush}" StrokeThickness="1.8" Visibility="{x:Bind ViewModel.PaperInFeeder, Mode=OneWay}" />

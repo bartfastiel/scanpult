@@ -798,7 +798,7 @@ public sealed partial class MainPage : Page, INotifyPropertyChanged
     public static Brush LampBrush(bool problem) => problem ? Res("ProblemBrush") : Res("OkBrush");
 
     /// <summary>Only a problem gets a tooltip.</summary>
-    public static string? ConnectionTip(bool usb, bool net) => net ? null : usb ? "Nur über USB verbunden" : "Drucker nicht erreichbar";
+    public static string? ConnectionTip(bool net) => net ? null : "Drucker nicht erreichbar";
 
     public static double InkHeight(int percent) => Math.Max(2, 34 * percent / 100.0);
 

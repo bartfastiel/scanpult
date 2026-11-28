@@ -13,7 +13,7 @@ public enum ScanMode
 }
 
 /// <summary>
-/// Scans over eSCL (HTTP) with NAPS2.Sdk. No Brother driver, no USB handle: a jam or a dead device ends in a
+/// Scans over eSCL (HTTP) with NAPS2.Sdk. No vendor driver, no USB handle: a jam or a dead device ends in a
 /// timeout or an error, never in a hang. Every scan runs off the UI thread and is cancellable.
 /// </summary>
 public sealed class ScanService : IDisposable
@@ -23,34 +23,53 @@ public sealed class ScanService : IDisposable
     private readonly ScanningContext _context = new(new GdiImageContext());
     private ScanDevice? _device;
 
-    public async Task<ScanDevice> FindDeviceAsync(string host, CancellationToken ct)
+    /// <summary>
+    /// Finds the scanner on the network (eSCL over mDNS). With a known host the device with that address is preferred,
+    /// otherwise the first one found is used. Returns the device and its host (from the name, e.g. "Model (10.0.0.5)").
+    /// </summary>
+    public async Task<(ScanDevice device, string host)> DiscoverAsync(string preferredHost, CancellationToken ct)
     {
-        if (_device is not null) return _device;
         var controller = new ScanController(_context);
         for (var attempt = 1; attempt <= 3; attempt++)
         {
+            var found = new List<ScanDevice>();
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(8));
             try
             {
                 await foreach (var d in controller.GetDevices(Driver.Escl, cts.Token))
                 {
-                    EventLog.Write("scan.device", new { d.Name, d.ID });
-                    if (d.Name.Contains(host, StringComparison.OrdinalIgnoreCase) || d.Name.Contains("MFC-J5730DW", StringComparison.OrdinalIgnoreCase))
-                    {
-                        _device = d;
-                        return d;
-                    }
+                    EventLog.Write("scan.device", new { d.Name });
+                    found.Add(d);
+                    if (!string.IsNullOrWhiteSpace(preferredHost) && d.Name.Contains(preferredHost, StringComparison.OrdinalIgnoreCase))
+                        return (d, preferredHost);
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                // discovery window over, try again
+                // discovery window over
+            }
+            if (found.Count > 0)
+            {
+                var d = found[0];
+                var m = System.Text.RegularExpressions.Regex.Match(d.Name, @"\(([^()]+)\)\s*$");
+                return (d, m.Success ? m.Groups[1].Value.Trim() : preferredHost);
             }
             EventLog.Write("scan.discovery-retry", new { attempt });
         }
-        throw new InvalidOperationException("Der Drucker antwortet im Netz nicht.");
+        throw new InvalidOperationException("Kein Scanner im Netz gefunden.");
     }
+
+    public async Task<ScanDevice> FindDeviceAsync(string host, CancellationToken ct)
+    {
+        if (_device is not null) return _device;
+        var (device, _) = await DiscoverAsync(host, ct);
+        _device = device;
+        return device;
+    }
+
+    /// <summary>Forget the cached device (e.g. after the address changed).</summary>
+    public void Forget() => _device = null;
 
     /// <summary>Scans and writes one JPEG per page into <paramref name="dir"/>; <paramref name="pageDone"/> gets each page as it arrives.</summary>
     public async Task<List<string>> ScanAsync(ScanMode mode, Settings settings, string dir, int firstNumber, Action<int, string> pageDone, CancellationToken ct)
@@ -72,8 +91,8 @@ public sealed class ScanService : IDisposable
             Dpi = settings.Dpi,
             BitDepth = settings.Color ? BitDepth.Color : BitDepth.Grayscale,
             Quality = 90,
-            // The MFC-J5730DW delivers feeder pages (front and back) upside down over eSCL (seen 28.11.2026).
-            RotateDegrees = mode == ScanMode.Platen ? 0 : 180,
+            // Some devices deliver feeder pages (front and back) upside down over eSCL; turn them for the preview.
+            RotateDegrees = mode != ScanMode.Platen && settings.FeederPagesUpsideDown ? 180 : 0,
         };
 
         using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);

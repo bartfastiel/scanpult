@@ -136,7 +136,6 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusIsProblem), nameof(WaitingForPaper), nameof(ShowScanButton))]
     public partial bool DeviceProblem { get; set; }
 
-    [ObservableProperty] public partial bool UsbPresent { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(WaitingForPaper))]
@@ -424,21 +423,62 @@ public partial class MainPageViewModel : ObservableObject, IRemoteControl, IDisp
         CleanOldWork();
         _monitor = new DeviceMonitor(() => _settings.PrinterHost);
         _monitor.Changed += s => _ui(() => ApplyDevice(s));
+        _ = FindPrinterAsync(initial: true);
         _monitor.Start();
         LoadRecentDocuments();
     }
 
     private bool _firstDeviceState = true;
 
+    private bool _searching;
+    private DateTime _lastSearch = DateTime.MinValue;
+
+    /// <summary>
+    /// Finds the scanner on the network and remembers its address. Runs at start without a known address and again
+    /// when the known address stops answering (the router may have given the device a new one).
+    /// </summary>
+    private async Task FindPrinterAsync(bool initial)
+    {
+        if (_searching || (!initial && DateTime.Now - _lastSearch < TimeSpan.FromMinutes(1))) return;
+        if (initial && !string.IsNullOrWhiteSpace(_settings.PrinterHost)) return;
+        _searching = true;
+        _lastSearch = DateTime.Now;
+        if (string.IsNullOrWhiteSpace(_settings.PrinterHost)) _ui(() => DeviceSummary = "Sucht den Drucker …");
+        try
+        {
+            var (_, host) = await Task.Run(() => _scanner.DiscoverAsync(_settings.PrinterHost, CancellationToken.None));
+            if (!string.IsNullOrWhiteSpace(host) && host != _settings.PrinterHost)
+            {
+                _settings.PrinterHost = host;
+                _settings.Save();
+                _scanner.Forget();
+                EventLog.Write("printer.found", new { changed = true });
+            }
+            _ = _monitor.RefreshNowAsync();
+        }
+        catch (Exception ex)
+        {
+            EventLog.Write("printer.not-found", new { ex.Message });
+            _ui(() => DeviceSummary = "Kein Drucker im Netz gefunden");
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+
+    private int _unreachable;
+
     private void ApplyDevice(DeviceState s)
     {
+        _unreachable = s.NetworkReachable ? 0 : _unreachable + 1;
+        if (_unreachable >= 10) _ = FindPrinterAsync(initial: false); // ~30 s without answer: look again
         // paper that is already in the feeder when the app starts does not count as "just inserted"
         var paperArrived = s.PaperInFeeder && !PaperInFeeder && !_firstDeviceState;
         _firstDeviceState = false;
         var problemSolved = DeviceProblem && !(s.IsProblem || !s.NetworkReachable);
         DeviceSummary = s.Summary;
         DeviceProblem = s.IsProblem || !s.NetworkReachable;
-        UsbPresent = s.UsbPresent;
         NetworkReachable = s.NetworkReachable;
         PaperInFeeder = s.PaperInFeeder;
         Ink = s.Ink;

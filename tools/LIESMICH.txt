@@ -1,15 +1,15 @@
-Scanpult – Scannen mit dem Brother MFC-J5730DW, Texterkennung auf diesem PC
-==========================================================================
+Scanpult – Scannen im Heimnetz, Texterkennung auf diesem PC
+============================================================
 
 Einrichten (Windows 11, x64):
 1. ZIP an einen festen Ort entpacken, z. B. %LOCALAPPDATA%\Programs\Scanpult
 2. Einrichten.ps1 ausführen (legt die Verknüpfung im Startmenü an), oder Scanpult.exe direkt starten
 3. Beim ersten Start fragt Windows evtl., ob Scanpult im privaten Netz kommunizieren darf: zulassen
-   (nötig, um den Drucker im Heimnetz zu finden)
+   (nötig, um das Gerät im Heimnetz zu finden; Scanpult sucht es selbst über eSCL/AirScan)
 4. Zahnrad > Ablage: den gewünschten Ordner wählen
 
-Alles Nötige ist dabei (Python, ocrmypdf, Tesseract, Sprachmodelle Deutsch/Englisch) – es muss nichts
-installiert werden. Scanpult sendet keine Daten ins Internet; es spricht nur mit dem Drucker im Heimnetz.
+Alles Nötige ist dabei (Python, OCRmyPDF, Tesseract, Sprachmodelle Deutsch/Englisch) – es muss nichts
+installiert werden. Scanpult sendet keine Daten ins Internet; es spricht nur mit dem Gerät im Heimnetz.
 
 Einstellungen und Protokoll liegen in %LOCALAPPDATA%\Scanpult (settings.json, events.jsonl).
 Wer den PC neu aufsetzt und die Einstellungen behalten will, sichert settings.json.

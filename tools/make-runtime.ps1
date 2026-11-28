@@ -19,7 +19,8 @@ $pth = Get-ChildItem "$Out\python" -Filter 'python*._pth' | Select-Object -First
 
 # 2) packages (binary wheels for this Python version)
 python -m pip install --disable-pip-version-check --no-warn-script-location --only-binary=:all: --python-version 3.13 --platform win_amd64 `
-    --target "$Out\python\Lib\site-packages" ocrmypdf img2pdf pypdf pypdfium2 numpy pillow
+    --target "$Out\python\Lib\site-packages" ocrmypdf
+# OCRmyPDF brings everything else the pipeline uses: pikepdf, pdfminer.six, Pillow, img2pdf.
 if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
 
 # 3) Tesseract (Apache 2.0) without its own small tessdata, plus the tessdata_best models used by Scanpult
@@ -28,7 +29,7 @@ Copy-Item "$env:LOCALAPPDATA\Scanpult\tessdata\*" "$Out\tessdata" -Recurse
 
 # 4) smoke test: the bundled Python finds ocrmypdf and the bundled Tesseract
 $env:PATH = "$Out\tesseract;$env:PATH"
-& "$Out\python\python.exe" -c "import ocrmypdf, img2pdf, pypdf, pypdfium2, numpy, PIL; print('python ok', ocrmypdf.__version__)"
+& "$Out\python\python.exe" -c "import ocrmypdf, img2pdf, pikepdf, pdfminer, PIL; print('python ok', ocrmypdf.__version__)"
 & "$Out\tesseract\tesseract.exe" --version 2>&1 | Select-Object -First 1
 $size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 'runtime: {0:N0} MB -> {1}' -f $size, $Out

@@ -53,7 +53,11 @@ public sealed class Settings
     /// <summary>Width of the document list in px; 0 = hidden.</summary>
     public double ListWidth { get; set; } = 260;
     public int Dpi { get; set; } = 300;
-    public string PrinterHost { get; set; } = "192.168.1.23";
+    /// <summary>Network address of the scanner; found automatically (eSCL/mDNS) and remembered.</summary>
+    public string PrinterHost { get; set; } = "";
+
+    /// <summary>Some devices deliver feeder pages upside down over eSCL; they are turned on arrival for the preview.</summary>
+    public bool FeederPagesUpsideDown { get; set; } = true;
     public string Python { get; set; } = "python";
     public int ControlPort { get; set; } = 47811;
 

@@ -1,4 +1,3 @@
-using System.Management;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -8,7 +7,6 @@ public sealed record InkLevel(string Color, int Percent);
 
 public sealed record DeviceState
 {
-    public bool UsbPresent { get; init; }
     public bool NetworkReachable { get; init; }
     /// <summary>eSCL scanner state: Idle, Processing, Testing, Stopped, Down, or null if unknown.</summary>
     public string? ScannerState { get; init; }
@@ -65,6 +63,7 @@ public sealed class DeviceMonitor : IDisposable
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly CancellationTokenSource _cts = new();
     private DeviceState? _last;
+    private int _misses;
     private IReadOnlyList<InkLevel> _ink = [];
 
     public event Action<DeviceState>? Changed;
@@ -100,16 +99,22 @@ public sealed class DeviceMonitor : IDisposable
 
     private async Task<DeviceState> ProbeAsync(CancellationToken ct)
     {
-        var usb = Task.Run(UsbPresent, ct);
         var escl = EsclStatusAsync(ct);
         // the web page (display message, ink) is heavier: in fast mode only every ~4 s
         var fetchWeb = !FastPoll || _round++ % 10 == 0 || _last is null;
         var web = fetchWeb ? await WebStatusAsync(ct) : (_last!.DisplayMessage, _last.DisplaySeverity, (IReadOnlyList<InkLevel>?)null);
         if (web.Item3 is { Count: > 0 }) _ink = web.Item3;
         var (reachable, state, adf) = await escl;
+        // one lost answer is not "unreachable": only two misses in a row count
+        _misses = reachable ? 0 : _misses + 1;
+        if (!reachable && _misses < 2 && _last is { NetworkReachable: true } prev)
+        {
+            reachable = true;
+            state = prev.ScannerState;
+            adf = prev.AdfState;
+        }
         var s = new DeviceState
         {
-            UsbPresent = await usb,
             NetworkReachable = reachable,
             ScannerState = state,
             AdfState = adf,
@@ -117,36 +122,22 @@ public sealed class DeviceMonitor : IDisposable
             DisplayMessage = web.Item1,
             DisplaySeverity = web.Item2,
         };
-        var changed = _last is null || _last.UsbPresent != s.UsbPresent || _last.NetworkReachable != s.NetworkReachable
+        var changed = _last is null || _last.NetworkReachable != s.NetworkReachable
             || _last.ScannerState != s.ScannerState || _last.AdfState != s.AdfState
             || _last.DisplayMessage != s.DisplayMessage || _last.DisplaySeverity != s.DisplaySeverity
             || !_last.Ink.SequenceEqual(s.Ink);
         _last = s;
         if (changed)
         {
-            EventLog.Write("device", new { usb = s.UsbPresent, net = s.NetworkReachable, s.ScannerState, s.AdfState, display = s.DisplayMessage, s.DisplaySeverity, ink = s.Ink.Select(i => $"{i.Color}={i.Percent}%") });
+            EventLog.Write("device", new { net = s.NetworkReachable, s.ScannerState, s.AdfState, display = s.DisplayMessage, s.DisplaySeverity, ink = s.Ink.Select(i => $"{i.Color}={i.Percent}%") });
             Changed?.Invoke(s);
         }
         return s;
     }
 
-    private static bool UsbPresent()
-    {
-        try
-        {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT DeviceID FROM Win32_PnPEntity WHERE DeviceID LIKE 'USB\\\\VID_04F9&PID_03D5%'");
-            using var results = searcher.Get();
-            return results.Count > 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     private async Task<(bool reachable, string? state, string? adf)> EsclStatusAsync(CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(_host())) return (false, null, null);
         try
         {
             var xml = XDocument.Parse(await _http.GetStringAsync($"http://{_host()}/eSCL/ScannerStatus", ct));
@@ -162,6 +153,7 @@ public sealed class DeviceMonitor : IDisposable
     /// <summary>Display message and ink levels from the unauthenticated status page (full ink bar is about 25 px).</summary>
     private async Task<(string? message, string? severity, IReadOnlyList<InkLevel>? ink)> WebStatusAsync(CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(_host())) return (null, null, null);
         try
         {
             var html = await _http.GetStringAsync($"http://{_host()}/general/status.html", ct);

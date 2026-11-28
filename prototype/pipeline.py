@@ -54,19 +54,27 @@ def enhance(src, dst):
 
     Levels come from the page itself: the paper level is the 60th percentile, the darkest ink the 0.3rd.
     """
-    import numpy as np
     from PIL import Image, ImageFilter
     with Image.open(src) as im:
         img = im.convert("RGB")
         dpi = im.info.get("dpi", (300, 300))
-    g = np.asarray(img.convert("L"), dtype=np.float32)
-    paper = float(np.percentile(g, 60))
-    ink = float(np.percentile(g, 0.3))
+    hist = img.convert("L").histogram()
+    total = sum(hist)
+
+    def percentile(p):
+        target, acc = total * p / 100, 0
+        for value, count in enumerate(hist):
+            acc += count
+            if acc >= target:
+                return value
+        return 255
+
+    paper, ink = percentile(60), percentile(0.3)
     white = paper - 12
     black = ink + (white - ink) * 0.25
-    arr = np.asarray(img, dtype=np.float32)
-    out = np.clip((arr - black) / max(1.0, white - black), 0, 1) ** 1.15 * 255
-    res = Image.fromarray(out.astype(np.uint8)).filter(ImageFilter.UnsharpMask(radius=1.2, percent=80, threshold=2))
+    span = max(1.0, white - black)
+    lut = [round(min(1.0, max(0.0, (v - black) / span)) ** 1.15 * 255) for v in range(256)]
+    res = img.point(lut * 3).filter(ImageFilter.UnsharpMask(radius=1.2, percent=80, threshold=2))
     res.save(dst, quality=88, dpi=dpi)
 
 
@@ -121,15 +129,19 @@ def _ocr_page(image, tmp, index, lang, force=False):
 
 
 def merge(pdfs, out):
-    from pypdf import PdfWriter
-    writer = PdfWriter()
-    for p in pdfs:
-        writer.append(str(p))
+    import pikepdf
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = out.with_suffix(".part")
-    with open(tmp_out, "wb") as fh:
-        writer.write(fh)
+    sources = [pikepdf.open(p) for p in pdfs]
+    try:
+        with pikepdf.new() as dst:
+            for src in sources:
+                dst.pages.extend(src.pages)
+            dst.save(tmp_out)
+    finally:
+        for src in sources:
+            src.close()
     shutil.move(str(tmp_out), out)
 
 
@@ -180,23 +192,47 @@ def batch(out, lang, images):
 
 
 def words(pdf_path):
-    """Recognized words per page with boxes normalized to the displayed (rotated) page, 0..1 from top-left."""
-    import pypdfium2 as pdfium
-    doc = pdfium.PdfDocument(pdf_path)
+    """Recognized words per page with boxes normalized to the displayed (rotated) page, 0..1 from top-left.
+
+    The OCR text layer sits in a form XObject (LTFigure) as loose characters: words are split at spaces, gaps and
+    line changes. That only works on upright text, so the words are read from an unrotated copy (in memory) and the
+    page rotation is applied to the boxes afterwards.
+    """
+    import io
+    import pikepdf
+    from pdfminer.high_level import extract_pages
+    from pdfminer.layout import LTChar
+
+    rotations = []
+    upright = io.BytesIO()
+    with pikepdf.open(pdf_path) as pdf:
+        for page in pdf.pages:
+            rotations.append(int(page.obj.get("/Rotate", 0)) % 360)
+            if "/Rotate" in page.obj:
+                del page.obj["/Rotate"]
+        pdf.save(upright)
+    upright.seek(0)
+
+    def chars(obj):
+        if isinstance(obj, LTChar):
+            yield obj
+        elif hasattr(obj, "__iter__"):
+            for child in obj:
+                yield from chars(child)
+
     pages = []
-    for page in doc:
-        w, h = page.get_size()
-        rot = page.get_rotation() % 360
-        tp = page.get_textpage()
-        n = tp.count_chars()
+    for index, layout in enumerate(extract_pages(upright)):
+        rot = rotations[index] if index < len(rotations) else 0
+        x_min, y_min, x_max, y_max = layout.bbox
+        w, h = (x_max - x_min) or 1, (y_max - y_min) or 1
         items, cur, box = [], "", None
 
         def flush():
             nonlocal cur, box
             if cur.strip() and box:
                 l, b, r, t = box
-                # PDF (bottom-left origin, unrotated) -> top-left normalized, then apply page rotation
-                x0, y0, x1, y1 = l / w, 1 - t / h, r / w, 1 - b / h
+                # unrotated, top-left normalized; then the page rotation (clockwise) as the viewer shows it
+                x0, y0, x1, y1 = (l - x_min) / w, (y_max - t) / h, (r - x_min) / w, (y_max - b) / h
                 if rot == 90:
                     x0, y0, x1, y1 = 1 - y1, x0, 1 - y0, x1
                 elif rot == 180:
@@ -207,14 +243,24 @@ def words(pdf_path):
                               "w": round(x1 - x0, 5), "h": round(y1 - y0, 5)})
             cur, box = "", None
 
-        for i in range(n):
-            ch = tp.get_text_range(i, 1)
-            if not ch or ch.isspace():
+        prev = None
+        for ch in chars(layout):
+            text = ch.get_text()
+            if not text or text.isspace():
                 flush()
+                prev = None
                 continue
-            l, b, r, t = tp.get_charbox(i, loose=False)
+            l, b, r, t = ch.bbox
+            if prev is not None:
+                pl, pb, pr, pt = prev
+                height = max(t - b, pt - pb, 1e-6)
+                new_line = abs((b + t) / 2 - (pb + pt) / 2) > height * 0.5
+                gap = l - pr > height * 0.25 or l < pl - height * 0.1
+                if new_line or gap:
+                    flush()
             box = (l, b, r, t) if box is None else (min(box[0], l), min(box[1], b), max(box[2], r), max(box[3], t))
-            cur += ch
+            cur += text
+            prev = (l, b, r, t)
         flush()
         pages.append({"rotation": rot, "words": items})
     print(json.dumps({"pages": pages}, ensure_ascii=False), flush=True)
@@ -227,20 +273,16 @@ def edit(pdf_path, ops_json):
     The text layer stays (pages are copied, rotation is a page attribute). Writes to a temp file, then replaces.
     """
     import io
-    from pypdf import PdfReader, PdfWriter
+    import pikepdf
     ops = json.loads(ops_json)
-    data = Path(pdf_path).read_bytes()
-    reader = PdfReader(io.BytesIO(data))
-    writer = PdfWriter()
-    for op in ops:
-        page = reader.pages[int(op["page"])]
-        rot = int(op.get("rotate", 0)) % 360
-        if rot:
-            page.rotate(rot)
-        writer.add_page(page)
     tmp = Path(pdf_path).with_suffix(".edit.part")
-    with open(tmp, "wb") as fh:
-        writer.write(fh)
+    with pikepdf.open(io.BytesIO(Path(pdf_path).read_bytes())) as src, pikepdf.new() as dst:
+        for op in ops:
+            dst.pages.append(src.pages[int(op["page"])])
+            rot = int(op.get("rotate", 0)) % 360
+            if rot:
+                dst.pages[-1].rotate(rot, relative=True)
+        dst.save(tmp)
     os.replace(tmp, pdf_path)
     emit(event="done", path=str(pdf_path), pages=len(ops))
     return 0
@@ -250,26 +292,34 @@ def strip(pdf_path, out_path=None):
     """Rebuild the PDF from its page images: no text layer (e.g. handwriting that OCR turned into nonsense)."""
     import io
     import img2pdf
-    from pypdf import PdfReader, PdfWriter
-    reader = PdfReader(io.BytesIO(Path(pdf_path).read_bytes()))
-    writer = PdfWriter()
-    for page in reader.pages:
-        images = list(page.images)
-        if not images:
-            writer.add_page(page)
-            continue
-        image = max(images, key=lambda im: len(im.data))
-        box = page.mediabox
-        layout = img2pdf.get_layout_fun((float(box.width), float(box.height)))
-        new_page = PdfReader(io.BytesIO(img2pdf.convert(image.data, layout_fun=layout))).pages[0]
-        rotation = int(page.get("/Rotate", 0) or 0) % 360
-        if rotation:
-            new_page.rotate(rotation)
-        writer.add_page(new_page)
+    import pikepdf
     target = Path(out_path or pdf_path)
     tmp = target.with_suffix(".strip.part")
-    with open(tmp, "wb") as fh:
-        writer.write(fh)
+    keep = []
+    with pikepdf.open(io.BytesIO(Path(pdf_path).read_bytes())) as src, pikepdf.new() as dst:
+        for page in src.pages:
+            images = list(page.get_images().values())
+            if not images:
+                dst.pages.append(page)
+                continue
+            image = max(images, key=lambda im: int(im.get("/Width", 0)) * int(im.get("/Height", 0)))
+            if image.get("/Filter") == pikepdf.Name.DCTDecode:
+                data = image.read_raw_bytes()  # the JPEG as it is: no recompression
+            else:
+                buf = io.BytesIO()
+                pikepdf.PdfImage(image).as_pil_image().save(buf, "PNG")
+                data = buf.getvalue()
+            box = page.mediabox
+            size = (float(box[2]) - float(box[0]), float(box[3]) - float(box[1]))
+            single = pikepdf.open(io.BytesIO(img2pdf.convert(data, layout_fun=img2pdf.get_layout_fun(size))))
+            keep.append(single)
+            dst.pages.append(single.pages[0])
+            rotation = int(page.obj.get("/Rotate", 0)) % 360
+            if rotation:
+                dst.pages[-1].rotate(rotation, relative=False)
+        dst.save(tmp)
+    for k in keep:
+        k.close()
     os.replace(tmp, target)
     emit(event="done", path=str(target))
     return 0

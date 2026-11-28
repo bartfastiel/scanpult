@@ -1,6 +1,6 @@
 """Prototype: duplex ADF scan over eSCL, blank-page removal, local OCR -> searchable PDF.
 
-No Brother software involved. Every network call has a timeout; on any error the scan job is deleted.
+No vendor software involved. Every network call has a timeout; on any error the scan job is deleted.
 Usage: python -I escl_scan.py --out DIR [--simplex] [--gray] [--dpi 300] [--wait-paper 600]
 """
 import argparse
@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
-PRINTER = "http://192.168.1.23"
+PRINTER = "http://" + (os.environ.get("SCANPULT_HOST") or "printer.local")  # set SCANPULT_HOST to the device address
 NS = {"scan": "http://schemas.hp.com/imaging/escl/2011/05/03", "pwg": "http://www.pwg.org/schemas/2010/12/sm"}
 TESSDATA = Path(os.environ["LOCALAPPDATA"]) / "Scanpult" / "tessdata"
 TESSERACT_DIR = Path(r"C:\Program Files\Tesseract-OCR")
@@ -41,7 +41,7 @@ def scanner_status():
 
 
 def settings_xml(duplex, color_mode, dpi, source="Feeder"):
-    # A4 in 1/300 inch: 2480 x 3508. Element order as sane-airscan sends it; the Brother firmware silently
+    # A4 in 1/300 inch: 2480 x 3508. Element order as sane-airscan sends it; the device firmware silently
     # falls back to Letter/200 dpi when it sees Intent + pwg:DocumentFormat (observed 28.11.2026).
     # Second attempt (ADF ignored the first format): exactly the NAPS2 EsclClient order.
     duplex_xml = f"<scan:Duplex>{'true' if duplex else 'false'}</scan:Duplex>" if source == "Feeder" else ""
@@ -107,7 +107,7 @@ def scan(out_dir, duplex, color_mode, dpi):
         misses = 0
         while True:
             if pages:
-                # Brother quirk (sane-airscan quirk_next_load_delay): an immediate next LOAD gets a false 404.
+                # device quirk (as in sane-airscan's quirk_next_load_delay): an immediate next LOAD gets a false 404.
                 time.sleep(1.0)
             try:
                 with http("GET", f"{job}/NextDocument", timeout=90) as r:
@@ -122,7 +122,7 @@ def scan(out_dir, duplex, color_mode, dpi):
                 misses = 0
             except urllib.error.HTTPError as e:
                 if e.code == 404:
-                    # A 404 can be premature on Brother; confirm with the job state and two retries.
+                    # A 404 can be premature on some devices; confirm with the job state and two retries.
                     st = job_state(job)
                     misses += 1
                     log(f"404 (job {st}, miss {misses})")

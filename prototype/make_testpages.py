@@ -35,7 +35,7 @@ def page1(c):
     y = H - 25 * mm
     y = block(c, 25 * mm, y, ["Scanpult OCR-Test, Seite 1 von 3 (Deutsch)"], size=16)
     y = block(c, 25 * mm, y, [
-        "Sehr geehrter Herr Schwarz,",
+        "Sehr geehrter Herr Mustermann,",
         "anbei erhalten Sie die Rechnung Nr. 2026-1142 vom 28.11.2026 über 1.234,56 € (brutto).",
         "Bitte überweisen Sie den Betrag bis zum 15. Dezember 2026 auf das unten genannte Konto.",
         "Umlaute und Sonderzeichen: Ärger, Öl, Übung, Größe, Maß, Straße, äöüß ÄÖÜ § % & @ #",
@@ -75,7 +75,7 @@ def page2(c):
     y = H - 25 * mm
     y = block(c, 25 * mm, y, ["Scanpult OCR test, page 2 of 3 (English)"], size=16)
     y = block(c, 25 * mm, y, [
-        "Dear Mr Schwarz,",
+        "Dear Mr Smith,",
         "thank you for your order of 28 November 2026. Your parcel will ship within 3-5 business days.",
         "Order number: A-77310-QX, total amount: EUR 89.95 including VAT.",
         "Please contact support@example.com or visit https://www.example.com/help for questions.",
